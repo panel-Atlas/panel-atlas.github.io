@@ -2583,6 +2583,7 @@ function loadMyUploads() {
                 chList.hidden = !chList.hidden;
                 chToggle.textContent = (chList.hidden ? "Show" : "Hide") + " chapters (" + row.chapters.length + ")";
             });
+            chToggle.classList.add("cr-toggle");
             chList.hidden = row.chapters.length > 3;
             chToggle.textContent = (chList.hidden ? "Show" : "Hide") + " chapters (" + row.chapters.length + ")";
             card.appendChild(chToggle);
@@ -3435,9 +3436,24 @@ if (document.getElementById("admin-root")) {
                 const chapterOnly = titles.filter(function (t) { return t.approved && t.chapters.some(function (c) { return !c.approved; }); });
                 root.appendChild(makeEl("h3", "", "Waiting series (" + pending.length + ")"));
                 if (!pending.length) { root.appendChild(makeEl("p", "note", "Nothing is waiting.")); }
+                if (pending.length > 1) {
+                    root.appendChild(smallBtn("Approve all " + pending.length + " series", function () {
+                        if (!window.confirm("Approve all " + pending.length + " waiting series and their chapters?")) { return; }
+                        sbUser("PATCH", "chapters?title_id=in." + encodeURIComponent(idList(pending)), { approved: true })
+                            .then(function () { return sbUser("PATCH", "titles?id=in." + encodeURIComponent(idList(pending)), { approved: true, updated: new Date().toISOString().slice(0, 10) }); })
+                            .then(load).catch(function (e) { showToast(e.message); });
+                    }));
+                }
                 pending.forEach(function (t) { root.appendChild(seriesCard(t, false)); });
                 root.appendChild(makeEl("h3", "", "Waiting chapters (" + chapterOnly.length + " series)"));
                 if (!chapterOnly.length) { root.appendChild(makeEl("p", "note", "Nothing is waiting.")); }
+                const waitingCount = chapterOnly.reduce(function (n, t) { return n + t.chapters.filter(function (c) { return !c.approved; }).length; }, 0);
+                if (waitingCount > 1) {
+                    root.appendChild(smallBtn("Approve all " + waitingCount + " chapters", function () {
+                        if (!window.confirm("Approve all " + waitingCount + " waiting chapters?")) { return; }
+                        sbUser("PATCH", "chapters?approved=eq.false&title_id=in." + encodeURIComponent(idList(chapterOnly)), { approved: true }).then(load).catch(function (e) { showToast(e.message); });
+                    }));
+                }
                 chapterOnly.forEach(function (t) { root.appendChild(seriesCard(t, true)); });
                 return Promise.all([
                     sbUser("GET", "reports?select=title_id,chapter,reason,note,created_at&order=created_at.desc&limit=50"),
@@ -3453,6 +3469,30 @@ if (document.getElementById("admin-root")) {
                     root.appendChild(makeEl("div", "pf-box", (m.name || "No name") + " · " + (m.email || "no email") + " · " + new Date(m.created_at).toLocaleDateString() + "\n" + m.body));
                 });
             }).catch(function (e) { root.appendChild(makeEl("p", "note", "Could not load: " + e.message)); });
+        }
+
+        function addChapterButtons(where, c) {
+            where.appendChild(smallBtn("Approve", function () { sbUser("PATCH", "chapters?id=eq." + c.id, { approved: true }).then(load).catch(function (e) { showToast(e.message); }); }));
+            where.appendChild(smallBtn("Reject", function () {
+                if (!window.confirm("Reject and delete " + c.title + "?")) { return; }
+                sbUser("DELETE", "chapters?id=eq." + c.id).then(function () { return deleteStoredFiles(c.pages || []); }).then(load).catch(function (e) { showToast(e.message); });
+            }));
+        }
+        function addSeriesButtons(where, t) {
+            where.appendChild(smallBtn("Approve series", function () {
+                sbUser("PATCH", "titles?id=eq." + t.id, { approved: true, updated: new Date().toISOString().slice(0, 10) })
+                    .then(function () { return sbUser("PATCH", "chapters?title_id=eq." + t.id, { approved: true }); })
+                    .then(load).catch(function (e) { showToast(e.message); });
+            }));
+            where.appendChild(smallBtn("Reject and delete", function () {
+                if (!window.confirm("Reject and delete " + t.name + "?")) { return; }
+                const files = [t.cover];
+                t.chapters.forEach(function (c) { (c.pages || []).forEach(function (p) { files.push(p); }); });
+                sbUser("DELETE", "titles?id=eq." + t.id).then(function () { return deleteStoredFiles(files); }).then(load).catch(function (e) { showToast(e.message); });
+            }));
+        }
+        function idList(list) {
+            return "(" + list.map(function (t) { return '"' + t.id.replace(/"/g, "") + '"'; }).join(",") + ")";
         }
 
         function seriesCard(t, chaptersOnly) {
@@ -3492,31 +3532,21 @@ if (document.getElementById("admin-root")) {
                             strip.appendChild(img);
                         });
                     }
+                    if (!strip.dataset.ready) {
+                        strip.dataset.ready = "1";
+                        const below = makeEl("div", "rv-actions");
+                        if (chaptersOnly) { addChapterButtons(below, c); } else { addSeriesButtons(below, t); }
+                        strip.appendChild(below);
+                    }
                     strip.hidden = !strip.hidden;
                 }));
-                if (chaptersOnly) {
-                    line.appendChild(smallBtn("Approve", function () { sbUser("PATCH", "chapters?id=eq." + c.id, { approved: true }).then(load).catch(function (e) { showToast(e.message); }); }));
-                    line.appendChild(smallBtn("Reject", function () {
-                        if (!window.confirm("Reject and delete " + c.title + "?")) { return; }
-                        sbUser("DELETE", "chapters?id=eq." + c.id).then(function () { return deleteStoredFiles(c.pages || []); }).then(load).catch(function (e) { showToast(e.message); });
-                    }));
-                }
+                if (chaptersOnly) { addChapterButtons(line, c); }
                 card.appendChild(line);
                 card.appendChild(strip);
             });
             if (!chaptersOnly) {
                 const actions = makeEl("div", "rv-actions");
-                actions.appendChild(smallBtn("Approve series", function () {
-                    sbUser("PATCH", "titles?id=eq." + t.id, { approved: true, updated: new Date().toISOString().slice(0, 10) })
-                        .then(function () { return sbUser("PATCH", "chapters?title_id=eq." + t.id, { approved: true }); })
-                        .then(load).catch(function (e) { showToast(e.message); });
-                }));
-                actions.appendChild(smallBtn("Reject and delete", function () {
-                    if (!window.confirm("Reject and delete " + t.name + "?")) { return; }
-                    const files = [t.cover];
-                    t.chapters.forEach(function (c) { (c.pages || []).forEach(function (p) { files.push(p); }); });
-                    sbUser("DELETE", "titles?id=eq." + t.id).then(function () { return deleteStoredFiles(files); }).then(load).catch(function (e) { showToast(e.message); });
-                }));
+                addSeriesButtons(actions, t);
                 card.appendChild(actions);
             }
             return card;
