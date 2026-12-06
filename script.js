@@ -2537,44 +2537,84 @@ function uploadPages(folder, files, onEach) {
     return chain.then(function () { return urls; });
 }
 
+/* Delete files from storage. Takes the public addresses we saved. */
+function deleteStoredFiles(urls) {
+    const marker = "/object/public/comics/";
+    const paths = urls.filter(function (u) { return typeof u === "string" && u.indexOf(marker) >= 0; }).map(function (u) { return decodeURIComponent(u.split(marker)[1]); });
+    const session = currentSession();
+    if (!paths.length || !session) { return Promise.resolve(); }
+    return fetch(window.SUPABASE.url + "/storage/v1/object/comics", {
+        method: "DELETE",
+        headers: { apikey: window.SUPABASE.key, Authorization: "Bearer " + session.access_token, "Content-Type": "application/json" },
+        body: JSON.stringify({ prefixes: paths })
+    }).then(function () {}).catch(function () {});
+}
+
+function makeEl(tag, className, text) {
+    const el = document.createElement(tag);
+    if (className) { el.className = className; }
+    if (text !== undefined) { el.textContent = text; }
+    return el;
+}
+function smallBtn(label, onClick) {
+    const b = makeEl("button", "rv-act", label);
+    b.type = "button";
+    b.addEventListener("click", onClick);
+    return b;
+}
+
 function loadMyUploads() {
     const box = document.getElementById("cr-mine");
     const session = currentSession();
     if (!box || !isSignedIn() || !session || !session.user) { return; }
-    sbUser("GET", "titles?uploaded_by=eq." + session.user.id + "&select=id,name,approved,views,chapters(number)&order=added.desc").then(function (rows) {
+    sbUser("GET", "titles?uploaded_by=eq." + session.user.id + "&select=id,name,approved,views,cover,chapters(id,number,title,pages,approved)&order=added.desc").then(function (rows) {
         if (!rows || !rows.length) { return; }
         box.textContent = "";
         rows.forEach(function (row) {
-            const card = document.createElement("div");
-            card.className = "pf-box";
-            const title = document.createElement("p");
-            const bold = document.createElement("b");
-            bold.textContent = row.name;
-            title.appendChild(bold);
+            const card = makeEl("div", "pf-box");
+            const title = makeEl("p");
+            title.appendChild(makeEl("b", "", row.name));
             card.appendChild(title);
-            const info = document.createElement("p");
-            info.className = "note";
-            info.textContent = (row.approved ? "Live" : "Waiting for approval") + " · " + row.chapters.length + (row.chapters.length === 1 ? " chapter" : " chapters") + " · " + (row.views || 0) + " views";
-            card.appendChild(info);
+            card.appendChild(makeEl("p", "note", (row.approved ? "Live" : "Waiting for approval") + " · " + row.chapters.length + (row.chapters.length === 1 ? " chapter" : " chapters") + " · " + (row.views || 0) + " views"));
+
+            /* chapters: rename, renumber, delete */
+            row.chapters.slice().sort(function (a, b) { return a.number - b.number; }).forEach(function (ch) {
+                const line = makeEl("div", "rv-actions");
+                line.appendChild(makeEl("span", "", ch.title + (ch.approved ? "" : " (waiting)")));
+                line.appendChild(smallBtn("Rename", function () {
+                    const next = window.prompt("New chapter name", ch.title.replace(/^Chapter \d+:?\s*/, ""));
+                    if (next === null) { return; }
+                    sbUser("PATCH", "chapters?id=eq." + ch.id, { title: chapterTitle(ch.number, next) }).then(loadMyUploads).catch(function (e) { showToast("Could not save: " + e.message); });
+                }));
+                line.appendChild(smallBtn("Number", function () {
+                    const next = Number(window.prompt("New chapter number", String(ch.number)));
+                    if (!Number.isInteger(next) || next < 1 || next === ch.number) { return; }
+                    if (row.chapters.some(function (c) { return c.number === next; })) { showToast("Chapter " + next + " already exists."); return; }
+                    const name = ch.title.replace(/^Chapter \d+:?\s*/, "");
+                    sbUser("PATCH", "chapters?id=eq." + ch.id, { number: next, title: chapterTitle(next, name) }).then(loadMyUploads).catch(function (e) { showToast("Could not save: " + e.message); });
+                }));
+                line.appendChild(smallBtn("Delete", function () {
+                    if (!window.confirm("Delete " + ch.title + "? This cannot be undone.")) { return; }
+                    sbUser("DELETE", "chapters?id=eq." + ch.id).then(function () { return deleteStoredFiles(ch.pages || []); }).then(loadMyUploads).catch(function (e) { showToast("Could not delete: " + e.message); });
+                }));
+                card.appendChild(line);
+            });
+
+            /* add a chapter */
             const next = row.chapters.reduce(function (m, c) { return Math.max(m, c.number); }, 0) + 1;
-            const nameBox = document.createElement("input");
+            const nameBox = makeEl("input", "pf-input");
             nameBox.type = "text";
-            nameBox.className = "pf-input";
             nameBox.maxLength = 80;
-            nameBox.placeholder = "Chapter name (optional)";
+            nameBox.placeholder = "Chapter " + next + " name (optional)";
             nameBox.autocomplete = "off";
-            const picker = document.createElement("input");
+            const picker = makeEl("input", "pf-input");
             picker.type = "file";
-            picker.className = "pf-input";
             picker.multiple = true;
             picker.accept = "image/webp,image/jpeg,image/png";
-            const go = document.createElement("button");
+            const go = makeEl("button", "page-btn", "Add chapter " + next);
             go.type = "button";
-            go.className = "page-btn";
-            go.textContent = "Add chapter " + next;
             go.disabled = true;
-            const msg = document.createElement("p");
-            msg.className = "note";
+            const msg = makeEl("p", "note");
             picker.addEventListener("change", function () {
                 const files = Array.from(picker.files);
                 const bad = files.filter(function (f) { return ["image/webp", "image/jpeg", "image/png"].indexOf(f.type) === -1 || f.size > 10 * 1024 * 1024; });
@@ -2594,7 +2634,7 @@ function loadMyUploads() {
                 uploadPages(session.user.id + "/" + row.id + "/ch-" + next, files, function (n) { msg.textContent = "Uploading page " + n + "..."; }).then(function (urls) {
                     return sbUser("POST", "chapters", { title_id: row.id, number: next, title: chapterTitle(next, nameBox.value), pages: urls }, "return=minimal");
                 }).then(function () {
-                    showToast("Chapter " + next + " added.");
+                    showToast("Chapter " + next + " sent for approval.");
                     loadMyUploads();
                 }).catch(function (error) {
                     msg.textContent = "Upload failed: " + error.message;
@@ -2605,6 +2645,14 @@ function loadMyUploads() {
             card.appendChild(picker);
             card.appendChild(go);
             card.appendChild(msg);
+
+            /* delete the whole series */
+            card.appendChild(smallBtn("Delete this series", function () {
+                if (!window.confirm("Delete " + row.name + " and all its chapters? This cannot be undone.")) { return; }
+                const files = [row.cover];
+                row.chapters.forEach(function (c) { (c.pages || []).forEach(function (p) { files.push(p); }); });
+                sbUser("DELETE", "titles?id=eq." + row.id).then(function () { return deleteStoredFiles(files); }).then(function () { showToast("Series deleted."); location.reload(); }).catch(function (e) { showToast("Could not delete: " + e.message); });
+            }));
             box.appendChild(card);
         });
     }).catch(function () {});
@@ -3357,5 +3405,102 @@ if (document.getElementById("pf-perk-level") && isSignedIn() && window.SUPABASE)
                 window.location.reload();
             }
         }).catch(function () {});
+    })();
+}
+
+/* ---------- Admin page: approve or reject series and chapters (site owner only) ---------- */
+if (document.getElementById("admin-root")) {
+    (function () {
+        const root = document.getElementById("admin-root");
+        const say = function (text) { root.textContent = ""; root.appendChild(makeEl("p", "note", text)); };
+        if (!isSignedIn()) { say("Log in first."); return; }
+        sbUser("GET", "admins?select=user_id").then(function (rows) {
+            if (!rows || !rows.length) { say("This page is only for the site owner."); return; }
+            load();
+        }).catch(function () { say("Could not check your account."); });
+
+        function load() {
+            root.textContent = "";
+            sbUser("GET", "titles?select=id,name,approved,author,artist,license,source,summary,cover,uploaded_by,added,chapters(id,number,title,pages,approved)&order=added.desc").then(function (titles) {
+                const pending = titles.filter(function (t) { return !t.approved; });
+                const chapterOnly = titles.filter(function (t) { return t.approved && t.chapters.some(function (c) { return !c.approved; }); });
+                root.appendChild(makeEl("h3", "", "Waiting series (" + pending.length + ")"));
+                if (!pending.length) { root.appendChild(makeEl("p", "note", "Nothing is waiting.")); }
+                pending.forEach(function (t) { root.appendChild(seriesCard(t, false)); });
+                root.appendChild(makeEl("h3", "", "Waiting chapters (" + chapterOnly.length + " series)"));
+                if (!chapterOnly.length) { root.appendChild(makeEl("p", "note", "Nothing is waiting.")); }
+                chapterOnly.forEach(function (t) { root.appendChild(seriesCard(t, true)); });
+                return Promise.all([
+                    sbUser("GET", "reports?select=title_id,chapter,reason,note,created_at&order=created_at.desc&limit=50"),
+                    sbUser("GET", "messages?select=name,email,body,created_at&order=created_at.desc&limit=50")
+                ]);
+            }).then(function (both) {
+                root.appendChild(makeEl("h3", "", "Reports (" + both[0].length + ")"));
+                both[0].forEach(function (r) {
+                    root.appendChild(makeEl("div", "pf-box", (r.title_id || "?") + (r.chapter ? " ch " + r.chapter : "") + " · " + r.reason + (r.note ? " · " + r.note : "") + " · " + new Date(r.created_at).toLocaleDateString()));
+                });
+                root.appendChild(makeEl("h3", "", "Messages (" + both[1].length + ")"));
+                both[1].forEach(function (m) {
+                    root.appendChild(makeEl("div", "pf-box", (m.name || "No name") + " · " + (m.email || "no email") + " · " + new Date(m.created_at).toLocaleDateString() + "\n" + m.body));
+                });
+            }).catch(function (e) { root.appendChild(makeEl("p", "note", "Could not load: " + e.message)); });
+        }
+
+        function seriesCard(t, chaptersOnly) {
+            const card = makeEl("div", "pf-box");
+            card.appendChild(makeEl("p", "", t.name));
+            card.firstChild.style.fontWeight = "700";
+            card.appendChild(makeEl("p", "note", "Uploaded by " + (t.author || "?") + " · artist " + (t.artist || "?") + " · licence: " + (t.license || "?") + " · " + t.id));
+            if (t.source) {
+                const link = makeEl("a", "", "Source: " + t.source);
+                link.href = t.source;
+                link.target = "_blank";
+                link.rel = "noopener noreferrer";
+                card.appendChild(link);
+            }
+            card.appendChild(makeEl("p", "note", t.summary || ""));
+            if (t.cover && !chaptersOnly) {
+                const img = document.createElement("img");
+                img.src = t.cover;
+                img.alt = "Cover";
+                img.style.maxWidth = "140px";
+                card.appendChild(img);
+            }
+            t.chapters.filter(function (c) { return chaptersOnly ? !c.approved : true; }).sort(function (a, b) { return a.number - b.number; }).forEach(function (c) {
+                const line = makeEl("div", "rv-actions");
+                line.appendChild(makeEl("span", "", c.title + " · " + (c.pages || []).length + " pages" + (c.approved ? "" : " (waiting)")));
+                (c.pages || []).slice(0, 3).forEach(function (src, i) {
+                    const a = makeEl("a", "", "page " + (i + 1));
+                    a.href = src;
+                    a.target = "_blank";
+                    a.rel = "noopener noreferrer";
+                    line.appendChild(a);
+                });
+                if (chaptersOnly) {
+                    line.appendChild(smallBtn("Approve", function () { sbUser("PATCH", "chapters?id=eq." + c.id, { approved: true }).then(load).catch(function (e) { showToast(e.message); }); }));
+                    line.appendChild(smallBtn("Reject", function () {
+                        if (!window.confirm("Reject and delete " + c.title + "?")) { return; }
+                        sbUser("DELETE", "chapters?id=eq." + c.id).then(function () { return deleteStoredFiles(c.pages || []); }).then(load).catch(function (e) { showToast(e.message); });
+                    }));
+                }
+                card.appendChild(line);
+            });
+            if (!chaptersOnly) {
+                const actions = makeEl("div", "rv-actions");
+                actions.appendChild(smallBtn("Approve series", function () {
+                    sbUser("PATCH", "titles?id=eq." + t.id, { approved: true, updated: new Date().toISOString().slice(0, 10) })
+                        .then(function () { return sbUser("PATCH", "chapters?title_id=eq." + t.id, { approved: true }); })
+                        .then(load).catch(function (e) { showToast(e.message); });
+                }));
+                actions.appendChild(smallBtn("Reject and delete", function () {
+                    if (!window.confirm("Reject and delete " + t.name + "?")) { return; }
+                    const files = [t.cover];
+                    t.chapters.forEach(function (c) { (c.pages || []).forEach(function (p) { files.push(p); }); });
+                    sbUser("DELETE", "titles?id=eq." + t.id).then(function () { return deleteStoredFiles(files); }).then(load).catch(function (e) { showToast(e.message); });
+                }));
+                card.appendChild(actions);
+            }
+            return card;
+        }
     })();
 }

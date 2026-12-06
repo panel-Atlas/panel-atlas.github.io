@@ -30,7 +30,7 @@
     function fetchTitles(ms) {
         var stop = new AbortController();
         var timer = setTimeout(function () { stop.abort(); }, ms);
-        return fetch(window.SUPABASE.url + "/rest/v1/titles?select=*,chapters(number,title,pages)&order=added.desc", {
+        return fetch(window.SUPABASE.url + "/rest/v1/titles?select=*,chapters(number,title,pages)&approved=eq.true&chapters.approved=eq.true&order=added.desc", {
             headers: { apikey: window.SUPABASE.key, Authorization: "Bearer " + window.SUPABASE.key },
             signal: stop.signal
         }).then(function (response) {
