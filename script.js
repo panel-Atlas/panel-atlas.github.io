@@ -3469,13 +3469,20 @@ if (document.getElementById("admin-root")) {
             t.chapters.filter(function (c) { return chaptersOnly ? !c.approved : true; }).sort(function (a, b) { return a.number - b.number; }).forEach(function (c) {
                 const line = makeEl("div", "rv-actions");
                 line.appendChild(makeEl("span", "", c.title + " · " + (c.pages || []).length + " pages" + (c.approved ? "" : " (waiting)")));
-                (c.pages || []).slice(0, 3).forEach(function (src, i) {
-                    const a = makeEl("a", "", "page " + (i + 1));
-                    a.href = src;
-                    a.target = "_blank";
-                    a.rel = "noopener noreferrer";
-                    line.appendChild(a);
-                });
+                const strip = makeEl("div", "admin-strip");
+                strip.hidden = true;
+                line.appendChild(smallBtn("Read it", function () {
+                    if (!strip.childNodes.length) {
+                        (c.pages || []).forEach(function (src) {
+                            const img = document.createElement("img");
+                            img.loading = "lazy";
+                            img.alt = "";
+                            img.src = src;
+                            strip.appendChild(img);
+                        });
+                    }
+                    strip.hidden = !strip.hidden;
+                }));
                 if (chaptersOnly) {
                     line.appendChild(smallBtn("Approve", function () { sbUser("PATCH", "chapters?id=eq." + c.id, { approved: true }).then(load).catch(function (e) { showToast(e.message); }); }));
                     line.appendChild(smallBtn("Reject", function () {
@@ -3484,6 +3491,7 @@ if (document.getElementById("admin-root")) {
                     }));
                 }
                 card.appendChild(line);
+                card.appendChild(strip);
             });
             if (!chaptersOnly) {
                 const actions = makeEl("div", "rv-actions");

@@ -2943,3 +2943,6 @@ a.cover-link{color:inherit;text-decoration:none;display:contents}
 .td-check{display:flex;gap:8px;align-items:flex-start;margin:8px 0;font-size:14px}
 .page-box h3{margin:16px 0 6px}
 .page-box select{width:100%;box-sizing:border-box;padding:8px;border-radius:8px;border:1px solid #8884;background:transparent;color:inherit;font:inherit}
+
+.admin-strip{margin:8px 0;max-width:600px}
+.admin-strip img{display:block;width:100%;height:auto;margin:0}
