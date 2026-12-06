@@ -2578,6 +2578,15 @@ function loadMyUploads() {
             card.appendChild(makeEl("p", "note", (row.approved ? "Live" : "Waiting for approval") + " · " + row.chapters.length + (row.chapters.length === 1 ? " chapter" : " chapters") + " · " + (row.views || 0) + " views"));
 
             /* chapters: rename, renumber, delete */
+            const chList = makeEl("div", "cr-chlist");
+            const chToggle = smallBtn("Show chapters (" + row.chapters.length + ")", function () {
+                chList.hidden = !chList.hidden;
+                chToggle.textContent = (chList.hidden ? "Show" : "Hide") + " chapters (" + row.chapters.length + ")";
+            });
+            chList.hidden = row.chapters.length > 3;
+            chToggle.textContent = (chList.hidden ? "Show" : "Hide") + " chapters (" + row.chapters.length + ")";
+            card.appendChild(chToggle);
+            card.appendChild(chList);
             row.chapters.slice().sort(function (a, b) { return a.number - b.number; }).forEach(function (ch) {
                 const line = makeEl("div", "rv-actions");
                 line.appendChild(makeEl("span", "", ch.title + (ch.approved ? "" : " (waiting)")));
@@ -2597,7 +2606,7 @@ function loadMyUploads() {
                     if (!window.confirm("Delete " + ch.title + "? This cannot be undone.")) { return; }
                     sbUser("DELETE", "chapters?id=eq." + ch.id).then(function () { return deleteStoredFiles(ch.pages || []); }).then(loadMyUploads).catch(function (e) { showToast("Could not delete: " + e.message); });
                 }));
-                card.appendChild(line);
+                chList.appendChild(line);
             });
 
             /* add a chapter */
@@ -3451,7 +3460,9 @@ if (document.getElementById("admin-root")) {
             card.appendChild(makeEl("p", "", t.name));
             card.firstChild.style.fontWeight = "700";
             card.appendChild(makeEl("p", "note", "Uploaded by " + (t.author || "?") + " · artist " + (t.artist || "?") + " · licence: " + (t.license || "?") + " · " + t.id));
-            if (t.source) {
+            if (t.source && !/^https?:\/\//i.test(t.source)) {
+                card.appendChild(makeEl("p", "note", "Source (not a web link, not clickable): " + t.source));
+            } else if (t.source) {
                 const link = makeEl("a", "", "Source: " + t.source);
                 link.href = t.source;
                 link.target = "_blank";

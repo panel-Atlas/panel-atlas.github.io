@@ -2946,3 +2946,7 @@ a.cover-link{color:inherit;text-decoration:none;display:contents}
 
 .admin-strip{margin:8px 0;max-width:600px}
 .admin-strip img{display:block;width:100%;height:auto;margin:0}
+
+/* My uploads: long chapter lists scroll inside their own box */
+.cr-chlist { max-height: 16em; overflow-y: auto; margin: 8px 0; padding-right: 4px; }
+.cr-chlist[hidden] { display: none; }
