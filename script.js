@@ -3345,7 +3345,7 @@ function scheduleDataSync() {
 syncAccountData(true).catch(function () {});
 
 /* ---------- Contact form: sends the message to the site owner ---------- */
-const contactForm = document.querySelector(".contact-form");
+const contactForm = document.querySelector(".contact-form:not(.takedown-form)");
 if (contactForm) {
     const status = document.getElementById("contact-status");
     const sendBtn = contactForm.querySelector("button");
@@ -3503,4 +3503,33 @@ if (document.getElementById("admin-root")) {
             return card;
         }
     })();
+}
+
+/* ---------- Report a work (takedown request): sent to the site owner like a contact message ---------- */
+const takedownForm = document.querySelector(".takedown-form");
+if (takedownForm) {
+    const status = document.getElementById("td-status");
+    const sendBtn = takedownForm.querySelector("button");
+    takedownForm.addEventListener("submit", function (event) {
+        event.preventDefault();
+        const val = function (id) { return document.getElementById(id).value.trim(); };
+        const email = val("td-email");
+        if (!val("td-name") || !email) { status.textContent = "Write your name and email so we can reply."; return; }
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { status.textContent = "That email does not look right."; return; }
+        if (!val("td-link")) { status.textContent = "Add the link to the work."; return; }
+        if (!val("td-details")) { status.textContent = "Tell us what is wrong."; return; }
+        if (!document.getElementById("td-true").checked) { status.textContent = "Please tick the box to say it is true."; return; }
+        const last = Number(loadData("mp_takedown_time", 0)) || 0;
+        if (Date.now() - last < 60000) { status.textContent = "Please wait a minute before sending another request."; return; }
+        const body = ("[TAKEDOWN] " + document.getElementById("td-reason").value + "\nWork: " + val("td-link") + "\nOriginal: " + (val("td-original") || "-") + "\n" + val("td-details") + "\nOwner statement ticked: yes").slice(0, 2000);
+        sendBtn.disabled = true;
+        status.textContent = "Sending...";
+        sendToServer("messages", { name: val("td-name").slice(0, 100), email: email.slice(0, 200), body: body }).then(function () {
+            saveData("mp_takedown_time", Date.now());
+            takedownForm.reset();
+            status.textContent = "Request sent. Thank you. We will look at it and write to you at that email.";
+        }).catch(function () {
+            status.textContent = "Could not send. Please try again later.";
+        }).then(function () { sendBtn.disabled = false; });
+    });
 }
