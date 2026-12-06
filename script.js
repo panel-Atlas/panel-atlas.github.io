@@ -282,6 +282,7 @@ if (filterListBox) {
         card.className = "novel-card";
         card.dataset.status = item.status.toLowerCase();
         card.dataset.type = item.type.toLowerCase();
+        card.dataset.ai = item.ai || "unknown";
         card.dataset.genres = item.genres.map(slugOf).join(" ");
         card.dataset.added = item.added;
         card.dataset.updated = item.updated;
@@ -347,7 +348,7 @@ if (novelList) {
     const NEXT_STATE = { off: "include", include: "exclude", exclude: "off" };
     const STATE_WORDS = { off: "not selected", include: "included", exclude: "excluded" };
     const EMPTY_STATE = {
-        text: "", status: "all", type: "all", sort: "added", direction: "desc",
+        text: "", status: "all", ai: "all", type: "all", sort: "added", direction: "desc",
         chapterMode: "min", chapterCount: "", rating: "0", reviews: "0",
         genreMode: "and", genres: {}
     };
@@ -403,6 +404,7 @@ if (novelList) {
         return {
             text: searchInput.value.trim(),
             status: radioValue("status"),
+            ai: radioValue("ai"),
             type: typeSelect.value,
             sort: orderBy.value,
             direction: radioValue("order"),
@@ -418,6 +420,7 @@ if (novelList) {
     function writeState(state) {
         searchInput.value = state.text;
         setRadio("status", state.status);
+        setRadio("ai", state.ai || "all");
         typeSelect.value = state.type;
         orderBy.value = state.sort;
         setRadio("order", state.direction);
@@ -456,6 +459,9 @@ if (novelList) {
 
             if (visible && state.status !== "all") {
                 visible = card.dataset.status === state.status;
+            }
+            if (visible && state.ai && state.ai !== "all") {
+                visible = card.dataset.ai === state.ai;
             }
             if (visible && state.type !== "all") {
                 visible = card.dataset.type === state.type;
@@ -526,6 +532,9 @@ if (novelList) {
         }
         if (state.status !== "all") {
             addChip("Status: " + radioText("status", state.status), function () { setRadio("status", "all"); });
+        }
+        if (state.ai && state.ai !== "all") {
+            addChip("AI generated: " + radioText("ai", state.ai), function () { setRadio("ai", "all"); });
         }
         if (state.type !== "all") {
             addChip("Type: " + optionText(typeSelect, state.type), function () { typeSelect.value = "all"; });
@@ -2126,6 +2135,7 @@ if (document.getElementById("details-report-btn") && ACTIVE_TITLE) {
     ["type", "status", "author", "artist", "released", "language"].forEach(function (key) { fill("i-" + key, item[key]); });
     fill("i-count", String(item.chapters.length));
     fill("i-license", item.license || "Not stated");
+    fill("i-ai", { yes: "Yes, made with AI", mix: "Mix, some parts use AI", no: "No" }[item.ai] || "Not stated");
     const sourceBox = document.querySelector('[data-f="i-source"]');
     if (item.source && /^https?:\/\//.test(item.source)) {
         const link = document.createElement("a");
@@ -2365,7 +2375,7 @@ if (creatorForm) {
                     id: slug, name: val("cr-title"), type: val("cr-type"), status: val("cr-status"),
                     author: who, artist: needsArtist ? val("cr-artist") : who,
                     released: String(new Date().getFullYear()), genres: Array.from(chosen), summary: val("cr-summary"),
-                    license: val("cr-license"), source: val("cr-source") || null, cover: coverUrl,
+                    license: val("cr-license"), ai: val("cr-ai") || "no", source: val("cr-source") || null, cover: coverUrl,
                     approved: false, uploaded_by: uid
                 }, "return=minimal").then(function () {
                     return sbUser("POST", "chapters", { title_id: slug, number: 1, title: chapterTitle(1, val("cr-chname")), pages: urls }, "return=minimal");
@@ -3628,7 +3638,7 @@ if (document.getElementById("admin-root")) {
 
         function load() {
             root.textContent = "";
-            sbUser("GET", "titles?select=id,name,approved,author,artist,license,source,summary,cover,uploaded_by,added,chapters(id,number,title,pages,approved)&order=added.desc").then(function (titles) {
+            sbUser("GET", "titles?select=id,name,approved,author,artist,license,ai,source,summary,cover,uploaded_by,added,chapters(id,number,title,pages,approved)&order=added.desc").then(function (titles) {
                 const pending = titles.filter(function (t) { return !t.approved; });
                 const chapterOnly = titles.filter(function (t) { return t.approved && t.chapters.some(function (c) { return !c.approved; }); });
                 root.appendChild(makeEl("h3", "", "Waiting series (" + pending.length + ")"));
@@ -3696,7 +3706,7 @@ if (document.getElementById("admin-root")) {
             const card = makeEl("div", "pf-box");
             card.appendChild(makeEl("p", "", t.name));
             card.firstChild.style.fontWeight = "700";
-            card.appendChild(makeEl("p", "note", "Uploaded by " + (t.author || "?") + " · artist " + (t.artist || "?") + " · licence: " + (t.license || "?") + " · " + t.id));
+            card.appendChild(makeEl("p", "note", "Uploaded by " + (t.author || "?") + " · artist " + (t.artist || "?") + " · licence: " + (t.license || "?") + " · AI: " + (t.ai || "?") + " · " + t.id));
             if (t.source && !/^https?:\/\//i.test(t.source)) {
                 card.appendChild(makeEl("p", "note", "Source (not a web link, not clickable): " + t.source));
             } else if (t.source) {
