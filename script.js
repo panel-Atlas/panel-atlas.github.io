@@ -2368,7 +2368,7 @@ if (creatorForm) {
                     license: val("cr-license"), source: val("cr-source") || null, cover: coverUrl,
                     approved: false, uploaded_by: uid
                 }, "return=minimal").then(function () {
-                    return sbUser("POST", "chapters", { title_id: slug, number: 1, title: "Chapter 1", pages: urls }, "return=minimal");
+                    return sbUser("POST", "chapters", { title_id: slug, number: 1, title: chapterTitle(1, val("cr-chname")), pages: urls }, "return=minimal");
                 });
             });
         }).then(function () {
@@ -2497,6 +2497,10 @@ function shrinkToPieces(file, maxBytes) {
         });
     });
 }
+function chapterTitle(number, name) {
+    const clean = (name || "").trim().slice(0, 80);
+    return clean ? "Chapter " + number + ": " + clean : "Chapter " + number;
+}
 function sortedFiles(list) {
     return Array.from(list).sort(function (a, b) { return a.name.localeCompare(b.name, undefined, { numeric: true }); });
 }
@@ -2553,6 +2557,12 @@ function loadMyUploads() {
             info.textContent = (row.approved ? "Live" : "Waiting for approval") + " · " + row.chapters.length + (row.chapters.length === 1 ? " chapter" : " chapters") + " · " + (row.views || 0) + " views";
             card.appendChild(info);
             const next = row.chapters.reduce(function (m, c) { return Math.max(m, c.number); }, 0) + 1;
+            const nameBox = document.createElement("input");
+            nameBox.type = "text";
+            nameBox.className = "pf-input";
+            nameBox.maxLength = 80;
+            nameBox.placeholder = "Chapter name (optional)";
+            nameBox.autocomplete = "off";
             const picker = document.createElement("input");
             picker.type = "file";
             picker.className = "pf-input";
@@ -2582,7 +2592,7 @@ function loadMyUploads() {
                 const files = sortedFiles(picker.files);
                 go.disabled = true;
                 uploadPages(session.user.id + "/" + row.id + "/ch-" + next, files, function (n) { msg.textContent = "Uploading page " + n + "..."; }).then(function (urls) {
-                    return sbUser("POST", "chapters", { title_id: row.id, number: next, title: "Chapter " + next, pages: urls }, "return=minimal");
+                    return sbUser("POST", "chapters", { title_id: row.id, number: next, title: chapterTitle(next, nameBox.value), pages: urls }, "return=minimal");
                 }).then(function () {
                     showToast("Chapter " + next + " added.");
                     loadMyUploads();
@@ -2591,6 +2601,7 @@ function loadMyUploads() {
                     go.disabled = false;
                 });
             });
+            card.appendChild(nameBox);
             card.appendChild(picker);
             card.appendChild(go);
             card.appendChild(msg);
