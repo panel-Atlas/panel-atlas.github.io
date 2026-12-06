@@ -198,6 +198,10 @@ document.addEventListener("keydown", function (event) {
 function statusText(item) {
     return item.status.charAt(0).toUpperCase() + item.status.slice(1);
 }
+/* A one-shot is a finished story with exactly one chapter */
+function isOneShot(item) {
+    return item.status === "Completed" && Array.isArray(item.chapters) && item.chapters.length === 1;
+}
 function slugOf(name) {
     return name.toLowerCase().replace(/ /g, "-");
 }
@@ -283,6 +287,7 @@ if (filterListBox) {
         card.dataset.status = item.status.toLowerCase();
         card.dataset.type = item.type.toLowerCase();
         card.dataset.ai = item.ai || "unknown";
+        card.dataset.length = isOneShot(item) ? "oneshot" : "series";
         card.dataset.genres = item.genres.map(slugOf).join(" ");
         card.dataset.added = item.added;
         card.dataset.updated = item.updated;
@@ -348,7 +353,7 @@ if (novelList) {
     const NEXT_STATE = { off: "include", include: "exclude", exclude: "off" };
     const STATE_WORDS = { off: "not selected", include: "included", exclude: "excluded" };
     const EMPTY_STATE = {
-        text: "", status: "all", ai: "all", type: "all", sort: "added", direction: "desc",
+        text: "", status: "all", ai: "all", length: "all", type: "all", sort: "added", direction: "desc",
         chapterMode: "min", chapterCount: "", rating: "0", reviews: "0",
         genreMode: "and", genres: {}
     };
@@ -405,6 +410,7 @@ if (novelList) {
             text: searchInput.value.trim(),
             status: radioValue("status"),
             ai: radioValue("ai"),
+            length: radioValue("length"),
             type: typeSelect.value,
             sort: orderBy.value,
             direction: radioValue("order"),
@@ -421,6 +427,7 @@ if (novelList) {
         searchInput.value = state.text;
         setRadio("status", state.status);
         setRadio("ai", state.ai || "all");
+        setRadio("length", state.length || "all");
         typeSelect.value = state.type;
         orderBy.value = state.sort;
         setRadio("order", state.direction);
@@ -459,6 +466,9 @@ if (novelList) {
 
             if (visible && state.status !== "all") {
                 visible = card.dataset.status === state.status;
+            }
+            if (visible && state.length && state.length !== "all") {
+                visible = card.dataset.length === state.length;
             }
             if (visible && state.ai && state.ai !== "all") {
                 visible = card.dataset.ai === state.ai;
@@ -532,6 +542,9 @@ if (novelList) {
         }
         if (state.status !== "all") {
             addChip("Status: " + radioText("status", state.status), function () { setRadio("status", "all"); });
+        }
+        if (state.length && state.length !== "all") {
+            addChip("Length: " + radioText("length", state.length), function () { setRadio("length", "all"); });
         }
         if (state.ai && state.ai !== "all") {
             addChip("AI generated: " + radioText("ai", state.ai), function () { setRadio("ai", "all"); });
@@ -2187,6 +2200,7 @@ if (document.getElementById("details-report-btn") && ACTIVE_TITLE) {
     ["type", "status", "author", "artist", "released", "language"].forEach(function (key) { fill("i-" + key, item[key]); });
     fill("i-count", String(item.chapters.length));
     fill("i-license", item.license || "Not stated");
+    fill("i-length", isOneShot(item) ? "One-shot (1 chapter, complete)" : "Series");
     fill("i-ai", { yes: "Yes, made with AI", mix: "Mix, some parts use AI", no: "No" }[item.ai] || "Not stated");
     const sourceBox = document.querySelector('[data-f="i-source"]');
     if (item.source && /^https?:\/\//.test(item.source)) {
@@ -2340,7 +2354,7 @@ if (creatorForm) {
     const MAX_PAGE_BYTES = 10 * 1024 * 1024; /* before we shrink it */
     const MAX_COVER_BYTES = 10 * 1024 * 1024;
     const OK_TYPES = ["image/webp", "image/jpeg", "image/png"];
-    const GENRES = ["Action", "Adventure", "Comedy", "Drama", "Fantasy", "Full Color", "Historical", "Horror", "Isekai", "Martial Arts", "Mystery", "Psychological", "Romance", "School Life", "Sci-Fi", "Slice of Life", "Sports", "Supernatural", "Tragedy", "Wuxia", "Xianxia", "Xuanhuan"];
+    const GENRES = ["4-koma", "Action", "Adventure", "Comedy", "Drama", "Fantasy", "Full Color", "Historical", "Horror", "Isekai", "Martial Arts", "Mystery", "Psychological", "Romance", "School Life", "Sci-Fi", "Slice of Life", "Sports", "Supernatural", "Tragedy", "Wuxia", "Xianxia", "Xuanhuan"];
     const chosen = new Set();
     const genreBox = document.getElementById("cr-genres");
     const submit = document.getElementById("cr-submit");
@@ -2705,7 +2719,7 @@ function loadMyUploads() {
     const box = document.getElementById("cr-mine");
     const session = currentSession();
     if (!box || !isSignedIn() || !session || !session.user) { return; }
-    sbUser("GET", "titles?uploaded_by=eq." + session.user.id + "&select=id,name,approved,views,cover,chapters(id,number,title,pages,approved)&order=added.desc").then(function (rows) {
+    sbUser("GET", "titles?uploaded_by=eq." + session.user.id + "&select=id,name,status,approved,views,cover,chapters(id,number,title,pages,approved)&order=added.desc").then(function (rows) {
         if (!rows || !rows.length) { return; }
         box.textContent = "";
         rows.forEach(function (row) {
@@ -2716,6 +2730,21 @@ function loadMyUploads() {
             card.appendChild(makeEl("p", "note", (row.approved ? "Live" : "Waiting for approval") + " · " + row.chapters.length + (row.chapters.length === 1 ? " chapter" : " chapters") + " · " + (row.views || 0) + " views"));
 
             /* chapters: rename, renumber, delete */
+            const statusRow = makeEl("p", "note", "Status: ");
+            const statusBox = makeEl("select", "pf-input");
+            ["Ongoing", "Completed", "Hiatus"].forEach(function (name) {
+                const opt = makeEl("option", "", name);
+                opt.value = name;
+                statusBox.appendChild(opt);
+            });
+            statusBox.value = row.status || "Ongoing";
+            statusBox.addEventListener("change", function () {
+                sbUser("PATCH", "titles?id=eq." + row.id, { status: statusBox.value }, "return=minimal")
+                    .then(function () { showToast("Status saved."); })
+                    .catch(function (e) { showToast(e.message); });
+            });
+            statusRow.appendChild(statusBox);
+            card.appendChild(statusRow);
             const chList = makeEl("div", "cr-chlist");
             const chToggle = smallBtn("Show chapters (" + row.chapters.length + ")", function () {
                 chList.hidden = !chList.hidden;
@@ -3656,6 +3685,21 @@ if (contactForm) {
     });
 }
 
+/* Count one site visit per device per day (a number only, nothing about who you are) */
+(function () {
+    try {
+        if (!window.SUPABASE || location.pathname.indexOf("admin") !== -1) { return; }
+        const today = new Date().toISOString().slice(0, 10);
+        if (localStorage.getItem("mp_visit_day") === today) { return; }
+        localStorage.setItem("mp_visit_day", today);
+        fetch(window.SUPABASE.url + "/rest/v1/rpc/add_visit", {
+            method: "POST",
+            headers: { apikey: window.SUPABASE.key, "Content-Type": "application/json" },
+            body: "{}"
+        }).catch(function () {});
+    } catch (error) { /* ignore */ }
+})();
+
 /* ---------- Views and Creator XP ---------- */
 /* Count one view per title per device per day. Never count your own works. */
 if (document.getElementById("reader-bar") && ACTIVE_TITLE && window.SUPABASE && window.TITLES_SOURCE !== "backup") {
@@ -3701,49 +3745,101 @@ if (document.getElementById("admin-root")) {
         if (!isSignedIn()) { say("Log in first."); return; }
         sbUser("GET", "admins?select=user_id").then(function (rows) {
             if (!rows || !rows.length) { say("This page is only for the site owner."); return; }
+            buildTabs();
             load();
+            loadStats();
         }).catch(function () { say("Could not check your account."); });
 
-        function load() {
+        let reviewPanel, reportsPanel, statsPanel;
+        function buildTabs() {
             root.textContent = "";
+            const nav = makeEl("nav", "pf-tabs");
+            const panels = {};
+            [["review", "Review"], ["reports", "Reports"], ["stats", "Stats"]].forEach(function (pair, index) {
+                const button = makeEl("button", "pf-tab" + (index === 0 ? " active" : ""), pair[1]);
+                button.type = "button";
+                const panel = makeEl("div", "adm-panel");
+                panel.hidden = index !== 0;
+                panels[pair[0]] = panel;
+                button.addEventListener("click", function () {
+                    Array.from(nav.children).forEach(function (b) { b.classList.toggle("active", b === button); });
+                    Object.keys(panels).forEach(function (key) { panels[key].hidden = panels[key] !== panel; });
+                });
+                nav.appendChild(button);
+            });
+            root.appendChild(nav);
+            reviewPanel = panels.review;
+            reportsPanel = panels.reports;
+            statsPanel = panels.stats;
+            root.appendChild(reviewPanel);
+            root.appendChild(reportsPanel);
+            root.appendChild(statsPanel);
+        }
+        function loadStats() {
+            statsPanel.textContent = "";
+            statsPanel.appendChild(makeEl("p", "note", "Loading numbers..."));
+            sbUser("POST", "rpc/admin_stats", {}).then(function (d) {
+                statsPanel.textContent = "";
+                const grid = makeEl("div", "adm-stats");
+                [["Accounts", d.accounts], ["New accounts (7 days)", d.new_accounts_7], ["Creators", d.creators],
+                 ["Visitors today", d.visits_today], ["Visitors (7 days)", d.visits_7], ["Visitors (all time)", d.visits_total],
+                 ["Series live", d.series], ["Series waiting", d.waiting_series], ["Chapters live", d.chapters],
+                 ["Chapters waiting", d.waiting_chapters], ["Series views", d.views], ["Reviews", d.reviews],
+                 ["Reports", d.reports], ["Messages", d.messages]].forEach(function (pair) {
+                    const box = makeEl("div", "adm-stat");
+                    box.appendChild(makeEl("b", "", String(pair[1] === undefined || pair[1] === null ? 0 : pair[1])));
+                    box.appendChild(makeEl("span", "", pair[0]));
+                    grid.appendChild(box);
+                });
+                statsPanel.appendChild(grid);
+                statsPanel.appendChild(makeEl("p", "note", "A visitor is counted once per device per day."));
+            }).catch(function () {
+                statsPanel.textContent = "";
+                statsPanel.appendChild(makeEl("p", "note", "The numbers are not ready. Run stats.sql in Supabase first."));
+            });
+        }
+
+        function load() {
+            reviewPanel.textContent = "";
+            reportsPanel.textContent = "";
             sbUser("GET", "titles?select=id,name,approved,author,artist,license,ai,source,summary,genres,cover,uploaded_by,added,chapters(id,number,title,pages,approved)&order=added.desc").then(function (titles) {
                 const pending = titles.filter(function (t) { return !t.approved; });
                 const chapterOnly = titles.filter(function (t) { return t.approved && t.chapters.some(function (c) { return !c.approved; }); });
-                root.appendChild(makeEl("h3", "", "Waiting series (" + pending.length + ")"));
-                if (!pending.length) { root.appendChild(makeEl("p", "note", "Nothing is waiting.")); }
+                reviewPanel.appendChild(makeEl("h3", "", "Waiting series (" + pending.length + ")"));
+                if (!pending.length) { reviewPanel.appendChild(makeEl("p", "note", "Nothing is waiting.")); }
                 if (pending.length > 1) {
-                    root.appendChild(smallBtn("Approve all " + pending.length + " series", function () {
+                    reviewPanel.appendChild(smallBtn("Approve all " + pending.length + " series", function () {
                         if (!window.confirm("Approve all " + pending.length + " waiting series and their chapters?")) { return; }
                         sbUser("PATCH", "chapters?title_id=in." + encodeURIComponent(idList(pending)), { approved: true })
                             .then(function () { return sbUser("PATCH", "titles?id=in." + encodeURIComponent(idList(pending)), { approved: true, updated: new Date().toISOString().slice(0, 10) }); })
                             .then(load).catch(function (e) { showToast(e.message); });
                     }));
                 }
-                pending.forEach(function (t) { root.appendChild(seriesCard(t, false)); });
-                root.appendChild(makeEl("h3", "", "Waiting chapters (" + chapterOnly.length + " series)"));
-                if (!chapterOnly.length) { root.appendChild(makeEl("p", "note", "Nothing is waiting.")); }
+                pending.forEach(function (t) { reviewPanel.appendChild(seriesCard(t, false)); });
+                reviewPanel.appendChild(makeEl("h3", "", "Waiting chapters (" + chapterOnly.length + " series)"));
+                if (!chapterOnly.length) { reviewPanel.appendChild(makeEl("p", "note", "Nothing is waiting.")); }
                 const waitingCount = chapterOnly.reduce(function (n, t) { return n + t.chapters.filter(function (c) { return !c.approved; }).length; }, 0);
                 if (waitingCount > 1) {
-                    root.appendChild(smallBtn("Approve all " + waitingCount + " chapters", function () {
+                    reviewPanel.appendChild(smallBtn("Approve all " + waitingCount + " chapters", function () {
                         if (!window.confirm("Approve all " + waitingCount + " waiting chapters?")) { return; }
                         sbUser("PATCH", "chapters?approved=eq.false&title_id=in." + encodeURIComponent(idList(chapterOnly)), { approved: true }).then(load).catch(function (e) { showToast(e.message); });
                     }));
                 }
-                chapterOnly.forEach(function (t) { root.appendChild(seriesCard(t, true)); });
+                chapterOnly.forEach(function (t) { reviewPanel.appendChild(seriesCard(t, true)); });
                 return Promise.all([
                     sbUser("GET", "reports?select=title_id,chapter,reason,note,created_at&order=created_at.desc&limit=50"),
                     sbUser("GET", "messages?select=name,email,body,created_at&order=created_at.desc&limit=50")
                 ]);
             }).then(function (both) {
-                root.appendChild(makeEl("h3", "", "Reports (" + both[0].length + ")"));
+                reportsPanel.appendChild(makeEl("h3", "", "Reports (" + both[0].length + ")"));
                 both[0].forEach(function (r) {
-                    root.appendChild(makeEl("div", "pf-box", (r.title_id || "?") + (r.chapter ? " ch " + r.chapter : "") + " · " + r.reason + (r.note ? " · " + r.note : "") + " · " + new Date(r.created_at).toLocaleDateString()));
+                    reportsPanel.appendChild(makeEl("div", "pf-box", (r.title_id || "?") + (r.chapter ? " ch " + r.chapter : "") + " · " + r.reason + (r.note ? " · " + r.note : "") + " · " + new Date(r.created_at).toLocaleDateString()));
                 });
-                root.appendChild(makeEl("h3", "", "Messages (" + both[1].length + ")"));
+                reportsPanel.appendChild(makeEl("h3", "", "Messages (" + both[1].length + ")"));
                 both[1].forEach(function (m) {
-                    root.appendChild(makeEl("div", "pf-box", (m.name || "No name") + " · " + (m.email || "no email") + " · " + new Date(m.created_at).toLocaleDateString() + "\n" + m.body));
+                    reportsPanel.appendChild(makeEl("div", "pf-box", (m.name || "No name") + " · " + (m.email || "no email") + " · " + new Date(m.created_at).toLocaleDateString() + "\n" + m.body));
                 });
-            }).catch(function (e) { root.appendChild(makeEl("p", "note", "Could not load: " + e.message)); });
+            }).catch(function (e) { reportsPanel.appendChild(makeEl("p", "note", "Could not load: " + e.message)); });
         }
 
         function askReason(what) {
@@ -3799,32 +3895,45 @@ if (document.getElementById("admin-root")) {
             }
             card.appendChild(makeEl("p", "note", t.summary || ""));
             if (!chaptersOnly) {
-                const GENRE_LIST = ["Action", "Adventure", "Comedy", "Drama", "Fantasy", "Full Color", "Historical", "Horror", "Isekai", "Martial Arts", "Mystery", "Psychological", "Romance", "School Life", "Sci-Fi", "Slice of Life", "Sports", "Supernatural", "Tragedy", "Wuxia", "Xianxia", "Xuanhuan"];
-                const picked = new Set(t.genres || []);
-                const genreLine = makeEl("p", "note", "Genres: " + ((t.genres || []).join(", ") || "none"));
-                const chipBox = makeEl("div", "");
-                chipBox.hidden = true;
+                const GENRE_LIST = ["4-koma", "Action", "Adventure", "Comedy", "Drama", "Fantasy", "Full Color", "Historical", "Horror", "Isekai", "Martial Arts", "Mystery", "Psychological", "Romance", "School Life", "Sci-Fi", "Slice of Life", "Sports", "Supernatural", "Tragedy", "Wuxia", "Xianxia", "Xuanhuan"];
+                let picked = new Set(t.genres || []);
+                const shown = makeEl("div", "adm-shown");
+                function showGenres() {
+                    shown.textContent = "";
+                    if (!(t.genres || []).length) { shown.appendChild(makeEl("span", "note", "No genres yet")); }
+                    (t.genres || []).forEach(function (name) { shown.appendChild(makeEl("span", "adm-tag", name)); });
+                }
+                showGenres();
+                const panel = makeEl("div", "adm-gbox");
+                panel.hidden = true;
+                const grid = makeEl("div", "adm-ggrid");
                 GENRE_LIST.forEach(function (name) {
-                    const chip = makeEl("button", "rep-reason", name);
+                    const chip = makeEl("button", "adm-gchip", "");
                     chip.type = "button";
-                    chip.classList.toggle("active", picked.has(name));
+                    chip.appendChild(makeEl("span", "adm-gtick", ""));
+                    chip.appendChild(makeEl("span", "", name));
+                    chip.setAttribute("aria-pressed", picked.has(name) ? "true" : "false");
                     chip.addEventListener("click", function () {
                         if (picked.has(name)) { picked.delete(name); } else { picked.add(name); }
-                        chip.classList.toggle("active", picked.has(name));
+                        chip.setAttribute("aria-pressed", picked.has(name) ? "true" : "false");
                     });
-                    chipBox.appendChild(chip);
+                    grid.appendChild(chip);
                 });
-                chipBox.appendChild(smallBtn("Save genres", function () {
+                const bar = makeEl("div", "rv-actions");
+                bar.appendChild(smallBtn("Save genres", function () {
                     sbUser("PATCH", "titles?id=eq." + t.id, { genres: Array.from(picked) }, "return=minimal").then(function () {
                         t.genres = Array.from(picked);
-                        genreLine.textContent = "Genres: " + (t.genres.join(", ") || "none");
-                        chipBox.hidden = true;
+                        showGenres();
+                        panel.hidden = true;
                         showToast("Genres saved.");
                     }).catch(function (e) { showToast(e.message); });
                 }));
-                card.appendChild(genreLine);
-                card.appendChild(smallBtn("Edit genres", function () { chipBox.hidden = !chipBox.hidden; }));
-                card.appendChild(chipBox);
+                bar.appendChild(smallBtn("Cancel", function () { panel.hidden = true; }));
+                panel.appendChild(grid);
+                panel.appendChild(bar);
+                card.appendChild(shown);
+                card.appendChild(smallBtn("Edit genres", function () { panel.hidden = !panel.hidden; }));
+                card.appendChild(panel);
             }
             if (t.cover && !chaptersOnly) {
                 const img = document.createElement("img");

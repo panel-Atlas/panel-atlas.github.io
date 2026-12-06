@@ -1,0 +1,10 @@
+-- Panel Atlas: visitor counter and admin stats.
+-- Paste each statement into Supabase: SQL Editor, New query, Run. Run them in this order.
+
+create table public.site_visits (day date primary key, visits int not null default 0);
+alter table public.site_visits enable row level security;
+create policy "admin reads visits" on public.site_visits for select to authenticated using (public.is_admin());
+create function public.add_visit() returns void language sql security definer set search_path = public as $$ insert into public.site_visits (day, visits) values (current_date, 1) on conflict (day) do update set visits = site_visits.visits + 1; $$;
+grant execute on function public.add_visit() to anon, authenticated;
+create function public.admin_stats() returns json language plpgsql security definer set search_path = public as $$ begin if not public.is_admin() then raise exception 'admins only'; end if; return json_build_object('accounts', (select count(*) from auth.users), 'new_accounts_7', (select count(*) from auth.users where created_at > now() - interval '7 days'), 'creators', (select count(distinct uploaded_by) from public.titles where uploaded_by is not null), 'series', (select count(*) from public.titles where approved), 'waiting_series', (select count(*) from public.titles where not approved), 'chapters', (select count(*) from public.chapters where approved), 'waiting_chapters', (select count(*) from public.chapters where not approved), 'reviews', (select count(*) from public.reviews), 'reports', (select count(*) from public.reports), 'messages', (select count(*) from public.messages), 'views', (select coalesce(sum(views), 0) from public.titles), 'visits_today', (select coalesce(sum(visits), 0) from public.site_visits where day = current_date), 'visits_7', (select coalesce(sum(visits), 0) from public.site_visits where day > current_date - 7), 'visits_total', (select coalesce(sum(visits), 0) from public.site_visits)); end $$;
+grant execute on function public.admin_stats() to authenticated;
