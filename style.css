@@ -2953,3 +2953,10 @@ a.cover-link{color:inherit;text-decoration:none;display:contents}
 
 /* Clear, bold outline for the Show chapters button and the admin Approve all buttons */
 .cr-toggle, #admin-root > .rv-act { border: 2px solid currentColor; font-weight: 700; padding: 6px 12px; margin: 6px 0; }
+
+/* Developer badge, creator tag and level badge before names in reviews */
+.rv-badges{display:inline-flex;align-items:center;gap:5px}
+.rv-badges .rv-lv{display:inline-flex}
+.rv-badges .lv-icon{width:20px;height:20px}
+.rv-creator{font-size:.68rem;font-weight:700;letter-spacing:.04em;padding:2px 6px;border-radius:6px;background:#f97316;color:#fff}
+.rv-dev{font-size:.68rem;font-weight:800;letter-spacing:.05em;padding:2px 7px;border-radius:6px;background:linear-gradient(135deg,#7c3aed,#2563eb);color:#fff;box-shadow:0 0 0 1px rgba(255,255,255,.35) inset}

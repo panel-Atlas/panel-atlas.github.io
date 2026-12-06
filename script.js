@@ -2860,6 +2860,7 @@ function clearSession() {
         localStorage.removeItem("mp_lib_synced");
         ACCOUNT_KEYS.forEach(function (key) { localStorage.removeItem(key); });
         localStorage.removeItem("mp_author");
+        localStorage.removeItem("mp_levels_pushed");
     } catch (error) {}
 }
 function currentSession() {
@@ -3126,6 +3127,27 @@ if (document.getElementById("rv-stats") && ACTIVE_TITLE) {
         function online() { return !!window.SUPABASE; }
         function pretty(ms) { return new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }); }
 
+        /* Developer badge, creator tag and level badge shown before a name. Your own are always live. */
+        function badgeStrip(who, isMine) {
+            const box = textEl("span", "rv-badges", "");
+            who = who || {};
+            let level = Number(who.level) || 0;
+            let clevel = Number(who.creator_level) || 0;
+            if (isMine) {
+                level = levelNow(currentXp(getStats()));
+                clevel = isAuthor() ? levelFor(authorXp()) : 0;
+            }
+            if (who.badge) { box.appendChild(textEl("span", "rv-dev", String(who.badge).slice(0, 16))); }
+            if (clevel >= 1 && clevel <= 5) { box.appendChild(textEl("span", "rv-creator", "CREATOR " + clevel)); }
+            if (level >= 1 && level <= 5) {
+                const icon = document.createElement("span");
+                icon.className = "rv-lv";
+                icon.innerHTML = levelIcon(level);
+                box.appendChild(icon);
+            }
+            return box;
+        }
+
         function nameLink(uid, name) {
             const el = uid ? textEl("a", "rv-card-name", name) : textEl("span", "rv-card-name", name);
             if (uid) { el.href = "user.html?u=" + encodeURIComponent(uid); }
@@ -3189,6 +3211,7 @@ if (document.getElementById("rv-stats") && ACTIVE_TITLE) {
             r.replies.slice().sort(function (a, b) { return a.ts - b.ts; }).forEach(function (rep) {
                 const line = textEl("div", "rv-reply", "");
                 const head = textEl("div", "rv-card-head", "");
+                head.appendChild(badgeStrip(rep.who, rep.mine));
                 head.appendChild(nameLink(rep.uid, rep.mine ? (myName() || rep.name) : rep.name));
                 head.appendChild(textEl("span", "rv-card-date", pretty(rep.ts)));
                 line.appendChild(head);
@@ -3255,6 +3278,7 @@ if (document.getElementById("rv-stats") && ACTIVE_TITLE) {
             list.forEach(function (r) {
                 const card = textEl("div", "rv-card", "");
                 const head = textEl("div", "rv-card-head", "");
+                head.appendChild(badgeStrip(r.who, r.mine));
                 head.appendChild(nameLink(r.uid, r.mine ? (myName() || r.name || "Reader") : (r.name || "Reader")));
                 if (r.ts) { head.appendChild(textEl("span", "rv-card-date", pretty(r.ts))); }
                 card.appendChild(head);
@@ -3382,8 +3406,13 @@ if (document.getElementById("rv-stats") && ACTIVE_TITLE) {
             rows = own ? [{ id: null, rating: own.rating, body: own.body, ts: own.ts, mine: true, likes: [], replies: [] }] : [];
             draw();
             if (!online()) { return; }
-            const select = "id,rating,body,created_at,updated_at,user_id,profiles!reviews_profile_fk(username),review_likes(user_id),review_replies(id,user_id,body,created_at,updated_at,profiles!review_replies_user_id_fkey(username))";
-            fetch(window.SUPABASE.url + "/rest/v1/reviews?title_id=eq." + encodeURIComponent(id) + "&select=" + encodeURIComponent(select), { headers: { apikey: window.SUPABASE.key } })
+            const pf = "username,level,creator_level,badge";
+            const select = "id,rating,body,created_at,updated_at,user_id,profiles!reviews_profile_fk(" + pf + "),review_likes(user_id),review_replies(id,user_id,body,created_at,updated_at,profiles!review_replies_user_id_fkey(" + pf + "))";
+            const plainSelect = select.split(pf).join("username");
+            function ask(sel) {
+                return fetch(window.SUPABASE.url + "/rest/v1/reviews?title_id=eq." + encodeURIComponent(id) + "&select=" + encodeURIComponent(sel), { headers: { apikey: window.SUPABASE.key } });
+            }
+            ask(select).then(function (r) { return r.ok ? r : ask(plainSelect); })
                 .then(function (r) {
                     if (r.ok) { return r.json(); }
                     return r.text().then(function (body) { throw new Error(r.status + " " + body.slice(0, 160)); });
@@ -3399,11 +3428,12 @@ if (document.getElementById("rv-stats") && ACTIVE_TITLE) {
                             body: r.body,
                             uid: r.user_id,
                             name: r.profiles ? r.profiles.username : "",
+                            who: r.profiles || {},
                             ts: Date.parse(r.updated_at || r.created_at) || 0,
                             mine: !!me && r.user_id === me,
                             likes: (r.review_likes || []).map(function (l) { return l.user_id; }),
                             replies: (r.review_replies || []).map(function (p) {
-                                return { id: p.id, uid: p.user_id, name: p.profiles ? p.profiles.username : "Reader", body: p.body, ts: Date.parse(p.updated_at || p.created_at) || 0, mine: !!me && p.user_id === me };
+                                return { id: p.id, uid: p.user_id, name: p.profiles ? p.profiles.username : "Reader", who: p.profiles || {}, body: p.body, ts: Date.parse(p.updated_at || p.created_at) || 0, mine: !!me && p.user_id === me };
                             })
                         };
                     });
@@ -3435,6 +3465,21 @@ function pushProfileName() {
         if (!session || !session.user || !window.SUPABASE) { return; }
         sbUser("PATCH", "profiles?id=eq." + session.user.id, { username: name })
             .then(function () { localStorage.setItem("mp_name_pushed", name); })
+            .catch(function () {});
+    } catch (error) { /* ignore */ }
+})();
+
+/* Send your level and creator level to your account so other readers see them next to your name */
+(function () {
+    try {
+        const session = currentSession();
+        if (!isSignedIn() || !window.SUPABASE || !session || !session.user) { return; }
+        const level = levelNow(currentXp(getStats()));
+        const clevel = isAuthor() ? levelFor(authorXp()) : 0;
+        const stamp = session.user.id + ":" + level + ":" + clevel;
+        if (localStorage.getItem("mp_levels_pushed") === stamp) { return; }
+        sbUser("PATCH", "profiles?id=eq." + session.user.id, { level: level, creator_level: clevel })
+            .then(function () { localStorage.setItem("mp_levels_pushed", stamp); })
             .catch(function () {});
     } catch (error) { /* ignore */ }
 })();
