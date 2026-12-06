@@ -2719,7 +2719,13 @@ function loadMyUploads() {
     const box = document.getElementById("cr-mine");
     const session = currentSession();
     if (!box || !isSignedIn() || !session || !session.user) { return; }
-    sbUser("GET", "titles?uploaded_by=eq." + session.user.id + "&select=id,name,status,approved,views,cover,chapters(id,number,title,pages,approved)&order=added.desc").then(function (rows) {
+    Promise.all([
+        sbUser("GET", "titles?uploaded_by=eq." + session.user.id + "&select=id,name,status,approved,views,cover,chapters(id,number,title,pages,approved)&order=added.desc"),
+        sbUser("GET", "chapter_changes?select=chapter_id,pages").catch(function () { return []; })
+    ]).then(function (both) {
+        const rows = both[0];
+        const changes = {};
+        (both[1] || []).forEach(function (c) { changes[c.chapter_id] = c; });
         if (!rows || !rows.length) { return; }
         box.textContent = "";
         rows.forEach(function (row) {
@@ -2757,24 +2763,78 @@ function loadMyUploads() {
             card.appendChild(chList);
             row.chapters.slice().sort(function (a, b) { return a.number - b.number; }).forEach(function (ch) {
                 const line = makeEl("div", "rv-actions");
-                line.appendChild(makeEl("span", "", ch.title + (ch.approved ? "" : " (waiting)")));
-                line.appendChild(smallBtn("Rename", function () {
-                    const next = window.prompt("New chapter name", ch.title.replace(/^Chapter \d+:?\s*/, ""));
-                    if (next === null) { return; }
-                    sbUser("PATCH", "chapters?id=eq." + ch.id, { title: chapterTitle(ch.number, next) }).then(loadMyUploads).catch(function (e) { showToast("Could not save: " + e.message); });
+                const waiting = changes[ch.id];
+                line.appendChild(makeEl("span", "", ch.title + (ch.approved ? "" : " (waiting)") + (waiting ? " (change waiting)" : "")));
+                const panel = makeEl("div", "adm-gbox");
+                panel.hidden = true;
+                line.appendChild(smallBtn("Edit", function () { panel.hidden = !panel.hidden; }));
+
+                panel.appendChild(makeEl("p", "note", "Chapter number"));
+                const numBox = makeEl("input", "pf-input");
+                numBox.type = "number";
+                numBox.min = "1";
+                numBox.value = String(ch.number);
+                panel.appendChild(numBox);
+                panel.appendChild(makeEl("p", "note", "Chapter name"));
+                const nameInput = makeEl("input", "pf-input");
+                nameInput.type = "text";
+                nameInput.maxLength = 80;
+                nameInput.value = ch.title.replace(/^Chapter \d+:?\s*/, "");
+                panel.appendChild(nameInput);
+                panel.appendChild(smallBtn("Save number and name", function () {
+                    const next = Number(numBox.value);
+                    if (!Number.isInteger(next) || next < 1) { showToast("Enter a chapter number of 1 or more."); return; }
+                    if (next !== ch.number && row.chapters.some(function (c) { return c.number === next; })) { showToast("Chapter " + next + " already exists."); return; }
+                    sbUser("PATCH", "chapters?id=eq." + ch.id, { number: next, title: chapterTitle(next, nameInput.value) }).then(loadMyUploads).catch(function (e) { showToast("Could not save: " + e.message); });
                 }));
-                line.appendChild(smallBtn("Number", function () {
-                    const next = Number(window.prompt("New chapter number", String(ch.number)));
-                    if (!Number.isInteger(next) || next < 1 || next === ch.number) { return; }
-                    if (row.chapters.some(function (c) { return c.number === next; })) { showToast("Chapter " + next + " already exists."); return; }
-                    const name = ch.title.replace(/^Chapter \d+:?\s*/, "");
-                    sbUser("PATCH", "chapters?id=eq." + ch.id, { number: next, title: chapterTitle(next, name) }).then(loadMyUploads).catch(function (e) { showToast("Could not save: " + e.message); });
-                }));
-                line.appendChild(smallBtn("Delete", function () {
+
+                panel.appendChild(makeEl("p", "note", "Replace the pages. The old pages stay on the site until the site owner approves the new ones."));
+                const newPicker = makeEl("input", "pf-input");
+                newPicker.type = "file";
+                newPicker.multiple = true;
+                newPicker.accept = "image/webp,image/jpeg,image/png";
+                const newGo = makeEl("button", "page-btn", "Send new pages for approval");
+                newGo.type = "button";
+                newGo.disabled = true;
+                const newMsg = makeEl("p", "note");
+                newPicker.addEventListener("change", function () {
+                    const files = Array.from(newPicker.files);
+                    const bad = files.filter(function (f) { return ["image/webp", "image/jpeg", "image/png"].indexOf(f.type) === -1 || f.size > 10 * 1024 * 1024; });
+                    newMsg.textContent = "Counting...";
+                    newGo.disabled = true;
+                    countPieces(files).then(function (n) {
+                        newMsg.textContent = files.length + " files = " + n + " pages" + (bad.length ? ". Some files are not JPG, PNG or WebP, or are over 10 MB." : "") + (n > 80 ? ". At most 80 pages." : "");
+                        newGo.disabled = !(n >= 1 && n <= 80 && !bad.length);
+                    });
+                });
+                newGo.addEventListener("click", function () {
+                    newGo.disabled = true;
+                    newMsg.textContent = "Uploading...";
+                    const folder = session.user.id + "/" + row.id + "/ch-" + ch.number + "-new" + Date.now();
+                    uploadPages(folder, sortedFiles(Array.from(newPicker.files)), function (k) { newMsg.textContent = "Uploading page " + k + "..."; }).then(function (urls) {
+                        const before = waiting ? deleteStoredFiles(waiting.pages || []) : Promise.resolve();
+                        return before.then(function () {
+                            return sbUser("POST", "chapter_changes?on_conflict=chapter_id", { chapter_id: ch.id, user_id: session.user.id, pages: urls }, "resolution=merge-duplicates,return=minimal");
+                        });
+                    }).then(function () {
+                        showToast("Sent. The old pages stay until it is approved.");
+                        loadMyUploads();
+                    }).catch(function (e) { newMsg.textContent = "Could not send: " + e.message; newGo.disabled = false; });
+                });
+                panel.appendChild(newPicker);
+                panel.appendChild(newGo);
+                panel.appendChild(newMsg);
+                if (waiting) {
+                    panel.appendChild(smallBtn("Cancel the waiting change", function () {
+                        deleteStoredFiles(waiting.pages || []).then(function () { return sbUser("DELETE", "chapter_changes?chapter_id=eq." + ch.id); }).then(loadMyUploads).catch(function (e) { showToast(e.message); });
+                    }));
+                }
+                panel.appendChild(smallBtn("Delete this chapter", function () {
                     if (!window.confirm("Delete " + ch.title + "? This cannot be undone.")) { return; }
-                    sbUser("DELETE", "chapters?id=eq." + ch.id).then(function () { return deleteStoredFiles(ch.pages || []); }).then(loadMyUploads).catch(function (e) { showToast("Could not delete: " + e.message); });
+                    sbUser("DELETE", "chapters?id=eq." + ch.id).then(function () { return deleteStoredFiles((ch.pages || []).concat(waiting ? waiting.pages || [] : [])); }).then(loadMyUploads).catch(function (e) { showToast("Could not delete: " + e.message); });
                 }));
                 chList.appendChild(line);
+                chList.appendChild(panel);
             });
 
             /* add a chapter */
@@ -3826,6 +3886,57 @@ if (document.getElementById("admin-root")) {
                     }));
                 }
                 chapterOnly.forEach(function (t) { reviewPanel.appendChild(seriesCard(t, true)); });
+                const changeBox = makeEl("div", "");
+                reviewPanel.appendChild(changeBox);
+                sbUser("GET", "chapter_changes?select=chapter_id,user_id,pages,created_at,chapters(id,number,title,pages,titles(name))&order=created_at.asc").then(function (list) {
+                    changeBox.appendChild(makeEl("h3", "", "Changed chapters (" + list.length + ")"));
+                    if (!list.length) { changeBox.appendChild(makeEl("p", "note", "Nothing is waiting.")); }
+                    list.forEach(function (ch) {
+                        const c = ch.chapters || {};
+                        const label = (c.titles ? c.titles.name + " · " : "") + (c.title || "chapter");
+                        const card = makeEl("div", "pf-box");
+                        card.appendChild(makeEl("p", "", label));
+                        card.appendChild(makeEl("p", "note", ch.pages.length + " new pages to replace " + (c.pages || []).length + " old pages"));
+                        const strip = makeEl("div", "admin-strip");
+                        strip.hidden = true;
+                        const bar = makeEl("div", "rv-actions");
+                        bar.appendChild(smallBtn("Read it", function () {
+                            if (!strip.childNodes.length) {
+                                ch.pages.forEach(function (url) {
+                                    const img = document.createElement("img");
+                                    img.loading = "lazy";
+                                    img.src = url;
+                                    img.alt = "";
+                                    strip.appendChild(img);
+                                });
+                            }
+                            strip.hidden = !strip.hidden;
+                        }));
+                        function decisionButtons(where) {
+                            where.appendChild(smallBtn("Approve change", function () {
+                                sbUser("PATCH", "chapters?id=eq." + ch.chapter_id, { pages: ch.pages }, "return=minimal")
+                                    .then(function () { return deleteStoredFiles(c.pages || []); })
+                                    .then(function () { return sbUser("DELETE", "chapter_changes?chapter_id=eq." + ch.chapter_id); })
+                                    .then(load).catch(function (e) { showToast(e.message); });
+                            }));
+                            where.appendChild(smallBtn("Reject change", function () {
+                                const reason = askReason("the new pages of " + label);
+                                if (!reason) { showToast("Rejecting needs a reason."); return; }
+                                tellCreator(ch.user_id, "Your new pages for \"" + label + "\" were not accepted, so the old pages stay. Reason: " + reason)
+                                    .then(function () { return deleteStoredFiles(ch.pages); })
+                                    .then(function () { return sbUser("DELETE", "chapter_changes?chapter_id=eq." + ch.chapter_id); })
+                                    .then(load).catch(function (e) { showToast(e.message); });
+                            }));
+                        }
+                        decisionButtons(bar);
+                        card.appendChild(bar);
+                        card.appendChild(strip);
+                        const below = makeEl("div", "rv-actions");
+                        decisionButtons(below);
+                        strip.appendChild(below);
+                        changeBox.appendChild(card);
+                    });
+                }).catch(function () { /* table not created yet */ });
                 return Promise.all([
                     sbUser("GET", "reports?select=title_id,chapter,reason,note,created_at&order=created_at.desc&limit=50"),
                     sbUser("GET", "messages?select=name,email,body,created_at&order=created_at.desc&limit=50")
