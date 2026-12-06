@@ -1272,6 +1272,33 @@ function notificationTime(item) {
     return isNaN(date.getTime()) ? "" : date.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
 
+/* Messages from the site owner (for example why a series was rejected) arrive in your notifications */
+function loadNotices() {
+    try {
+        const session = currentSession();
+        if (!isSignedIn() || !window.SUPABASE || !session || !session.user) { return; }
+        const last = Number(localStorage.getItem("mp_notices_time") || 0);
+        if (Date.now() - last < 120000) { return; }
+        sbUser("GET", "notices?select=id,body,created_at&order=created_at.desc&limit=30").then(function (rows) {
+            localStorage.setItem("mp_notices_time", String(Date.now()));
+            if (!Array.isArray(rows) || !rows.length) { return; }
+            const list = getNotifications();
+            const have = {};
+            list.forEach(function (item) { if (item.id) { have[item.id] = true; } });
+            let added = 0;
+            rows.forEach(function (r) {
+                const key = "n" + r.id;
+                if (!have[key] && r.body) { list.unshift({ id: key, text: String(r.body), time: r.created_at }); added++; }
+            });
+            if (added) {
+                list.sort(function (a, b) { return new Date(b.time) - new Date(a.time); });
+                saveData("mp_notifications", list.slice(0, 50));
+                document.dispatchEvent(new Event("notices-updated"));
+            }
+        }).catch(function () {});
+    } catch (error) { /* ignore */ }
+}
+
 const notificationButton = document.getElementById("notification-btn");
 if (notificationButton) {
     const notificationPopup = document.createElement("div");
@@ -1282,20 +1309,27 @@ if (notificationButton) {
     notificationTitle.textContent = "Notifications";
     notificationPopup.appendChild(notificationTitle);
 
-    const latest = getNotifications().slice(0, 3);
-    if (latest.length === 0) {
-        const empty = document.createElement("p");
-        empty.className = "popup-empty";
-        empty.textContent = "No new notifications.";
-        notificationPopup.appendChild(empty);
-    } else {
-        latest.forEach(function (item) {
-            const line = document.createElement("p");
-            line.className = "popup-note";
-            line.textContent = item.text;
-            notificationPopup.appendChild(line);
-        });
+    const noteBox = document.createElement("div");
+    function fillNotes() {
+        noteBox.textContent = "";
+        const latest = getNotifications().slice(0, 3);
+        if (latest.length === 0) {
+            const empty = document.createElement("p");
+            empty.className = "popup-empty";
+            empty.textContent = "No new notifications.";
+            noteBox.appendChild(empty);
+        } else {
+            latest.forEach(function (item) {
+                const line = document.createElement("p");
+                line.className = "popup-note";
+                line.textContent = item.text;
+                noteBox.appendChild(line);
+            });
+        }
     }
+    fillNotes();
+    document.addEventListener("notices-updated", fillNotes);
+    notificationPopup.appendChild(noteBox);
 
     const seeAll = document.createElement("a");
     seeAll.href = "profile.html#notifications";
@@ -1635,6 +1669,7 @@ if (notificationList) {
         clearNotifications.hidden = items.length === 0;
     }
     renderNotifications();
+    document.addEventListener("notices-updated", renderNotifications);
 
     clearNotifications.addEventListener("click", function () {
         if (window.confirm("Clear all notifications?")) {
@@ -3515,6 +3550,7 @@ function pushLevels() {
     } catch (error) { /* ignore */ }
 }
 pushLevels();
+loadNotices();
 (function () {
     const box = document.getElementById("pf-show-ctag");
     if (!box) { return; }
@@ -3670,7 +3706,7 @@ if (document.getElementById("admin-root")) {
 
         function load() {
             root.textContent = "";
-            sbUser("GET", "titles?select=id,name,approved,author,artist,license,ai,source,summary,cover,uploaded_by,added,chapters(id,number,title,pages,approved)&order=added.desc").then(function (titles) {
+            sbUser("GET", "titles?select=id,name,approved,author,artist,license,ai,source,summary,genres,cover,uploaded_by,added,chapters(id,number,title,pages,approved)&order=added.desc").then(function (titles) {
                 const pending = titles.filter(function (t) { return !t.approved; });
                 const chapterOnly = titles.filter(function (t) { return t.approved && t.chapters.some(function (c) { return !c.approved; }); });
                 root.appendChild(makeEl("h3", "", "Waiting series (" + pending.length + ")"));
@@ -3710,11 +3746,22 @@ if (document.getElementById("admin-root")) {
             }).catch(function (e) { root.appendChild(makeEl("p", "note", "Could not load: " + e.message)); });
         }
 
-        function addChapterButtons(where, c) {
+        function askReason(what) {
+            const reason = window.prompt("Why are you rejecting " + what + "? The creator will see this in their notifications.");
+            return reason && reason.trim() ? reason.trim().slice(0, 300) : null;
+        }
+        function tellCreator(userId, text) {
+            if (!userId) { return Promise.resolve(); }
+            return sbUser("POST", "notices", { user_id: userId, body: text }, "return=minimal").catch(function () { showToast("Could not send the reason to the creator. Did you run notices.sql?"); });
+        }
+        function addChapterButtons(where, c, t) {
             where.appendChild(smallBtn("Approve", function () { sbUser("PATCH", "chapters?id=eq." + c.id, { approved: true }).then(load).catch(function (e) { showToast(e.message); }); }));
             where.appendChild(smallBtn("Reject", function () {
-                if (!window.confirm("Reject and delete " + c.title + "?")) { return; }
-                sbUser("DELETE", "chapters?id=eq." + c.id).then(function () { return deleteStoredFiles(c.pages || []); }).then(load).catch(function (e) { showToast(e.message); });
+                const reason = askReason(c.title);
+                if (!reason) { showToast("Rejecting needs a reason."); return; }
+                tellCreator(t.uploaded_by, "Your chapter \"" + c.title + "\" of " + t.name + " was not accepted. Reason: " + reason)
+                    .then(function () { return sbUser("DELETE", "chapters?id=eq." + c.id); })
+                    .then(function () { return deleteStoredFiles(c.pages || []); }).then(load).catch(function (e) { showToast(e.message); });
             }));
         }
         function addSeriesButtons(where, t) {
@@ -3724,10 +3771,12 @@ if (document.getElementById("admin-root")) {
                     .then(load).catch(function (e) { showToast(e.message); });
             }));
             where.appendChild(smallBtn("Reject and delete", function () {
-                if (!window.confirm("Reject and delete " + t.name + "?")) { return; }
+                const reason = askReason(t.name);
+                if (!reason) { showToast("Rejecting needs a reason."); return; }
                 const files = [t.cover];
                 t.chapters.forEach(function (c) { (c.pages || []).forEach(function (p) { files.push(p); }); });
-                sbUser("DELETE", "titles?id=eq." + t.id).then(function () { return deleteStoredFiles(files); }).then(load).catch(function (e) { showToast(e.message); });
+                tellCreator(t.uploaded_by, "Your series \"" + t.name + "\" was not accepted. Reason: " + reason)
+                    .then(function () { return sbUser("DELETE", "titles?id=eq." + t.id); }).then(function () { return deleteStoredFiles(files); }).then(load).catch(function (e) { showToast(e.message); });
             }));
         }
         function idList(list) {
@@ -3749,6 +3798,34 @@ if (document.getElementById("admin-root")) {
                 card.appendChild(link);
             }
             card.appendChild(makeEl("p", "note", t.summary || ""));
+            if (!chaptersOnly) {
+                const GENRE_LIST = ["Action", "Adventure", "Comedy", "Drama", "Fantasy", "Full Color", "Historical", "Horror", "Isekai", "Martial Arts", "Mystery", "Psychological", "Romance", "School Life", "Sci-Fi", "Slice of Life", "Sports", "Supernatural", "Tragedy", "Wuxia", "Xianxia", "Xuanhuan"];
+                const picked = new Set(t.genres || []);
+                const genreLine = makeEl("p", "note", "Genres: " + ((t.genres || []).join(", ") || "none"));
+                const chipBox = makeEl("div", "");
+                chipBox.hidden = true;
+                GENRE_LIST.forEach(function (name) {
+                    const chip = makeEl("button", "rep-reason", name);
+                    chip.type = "button";
+                    chip.classList.toggle("active", picked.has(name));
+                    chip.addEventListener("click", function () {
+                        if (picked.has(name)) { picked.delete(name); } else { picked.add(name); }
+                        chip.classList.toggle("active", picked.has(name));
+                    });
+                    chipBox.appendChild(chip);
+                });
+                chipBox.appendChild(smallBtn("Save genres", function () {
+                    sbUser("PATCH", "titles?id=eq." + t.id, { genres: Array.from(picked) }, "return=minimal").then(function () {
+                        t.genres = Array.from(picked);
+                        genreLine.textContent = "Genres: " + (t.genres.join(", ") || "none");
+                        chipBox.hidden = true;
+                        showToast("Genres saved.");
+                    }).catch(function (e) { showToast(e.message); });
+                }));
+                card.appendChild(genreLine);
+                card.appendChild(smallBtn("Edit genres", function () { chipBox.hidden = !chipBox.hidden; }));
+                card.appendChild(chipBox);
+            }
             if (t.cover && !chaptersOnly) {
                 const img = document.createElement("img");
                 img.src = t.cover;
@@ -3774,12 +3851,12 @@ if (document.getElementById("admin-root")) {
                     if (!strip.dataset.ready) {
                         strip.dataset.ready = "1";
                         const below = makeEl("div", "rv-actions");
-                        if (chaptersOnly) { addChapterButtons(below, c); } else { addSeriesButtons(below, t); }
+                        if (chaptersOnly) { addChapterButtons(below, c, t); } else { addSeriesButtons(below, t); }
                         strip.appendChild(below);
                     }
                     strip.hidden = !strip.hidden;
                 }));
-                if (chaptersOnly) { addChapterButtons(line, c); }
+                if (chaptersOnly) { addChapterButtons(line, c, t); }
                 card.appendChild(line);
                 card.appendChild(strip);
             });
