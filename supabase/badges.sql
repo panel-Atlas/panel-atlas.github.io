@@ -9,7 +9,7 @@ alter table public.profiles add column badge text;
 -- Keep the numbers sane, and only an admin can set or change a badge
 create function public.guard_profile() returns trigger language plpgsql as $$
 begin
-  if new.badge is distinct from old.badge and not public.is_admin() then
+  if new.badge is distinct from old.badge and auth.uid() is not null and not public.is_admin() then
     new.badge := old.badge;
   end if;
   new.level := least(5, greatest(1, new.level));

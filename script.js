@@ -1400,13 +1400,30 @@ function levelNow(xp) {
     if (!isSignedIn()) { return 0; }
     return levelFor(xp);
 }
+/* Level colours: 1 blue, 2 green, 3 yellow, 4 red, 5 black. Each shield is a top-to-bottom gradient with a bright rim. */
+function levelLook(level) {
+    return [
+        null,
+        { top: "#7dd3fc", bottom: "#1d4ed8", rim: "#bfdbfe", text: "#ffffff" },
+        { top: "#86efac", bottom: "#15803d", rim: "#bbf7d0", text: "#ffffff" },
+        { top: "#fef08a", bottom: "#eab308", rim: "#fef9c3", text: "#3b2300" },
+        { top: "#fca5a5", bottom: "#b91c1c", rim: "#fecaca", text: "#ffffff" },
+        { top: "#52525b", bottom: "#000000", rim: "#fbbf24", text: "#fde68a" }
+    ][level] || null;
+}
 function levelColour(level) {
-    return ["#8a8a8a", "#3b82f6", "#22c55e", "#a855f7", "#f97316", "#eab308"][level] || "#8a8a8a";
+    const look = levelLook(level);
+    return look ? look.bottom : "#8a8a8a";
 }
 function levelIcon(level) {
+    const look = levelLook(level) || { top: "#bbbbbb", bottom: "#6b6b6b", rim: "#dddddd", text: "#ffffff" };
+    levelIcon.count = (levelIcon.count || 0) + 1;
+    const gid = "lvg" + levelIcon.count;
     return '<svg class="lv-icon" viewBox="0 0 24 24" width="22" height="22" role="img" aria-label="Level ' + level + '">' +
-        '<path d="M12 2l8 3v6c0 5-3.4 9.3-8 11-4.6-1.7-8-6-8-11V5z" fill="' + levelColour(level) + '"/>' +
-        '<text x="12" y="15.5" text-anchor="middle" font-size="10" font-weight="700" fill="#fff" font-family="sans-serif">' + level + '</text></svg>';
+        '<defs><linearGradient id="' + gid + '" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="' + look.top + '"/><stop offset="1" stop-color="' + look.bottom + '"/></linearGradient></defs>' +
+        '<path d="M12 1.6l8.6 3.2v6.4c0 5.2-3.6 9.4-8.6 11.2-5-1.8-8.6-6-8.6-11.2V4.8z" fill="url(#' + gid + ')" stroke="' + look.rim + '" stroke-width="1.2" stroke-linejoin="round"/>' +
+        '<path d="M12 3.4l6.8 2.5v1.2C15.6 6.4 8.4 6.4 5.2 7.1V5.9z" fill="#fff" opacity=".28"/>' +
+        '<text x="12" y="15.8" text-anchor="middle" font-size="10.5" font-weight="800" fill="' + look.text + '" font-family="sans-serif">' + level + '</text></svg>';
 }
 /* How many chapters of a series must be read before a review (series with fewer chapters: all of them) */
 function reviewNeeds(level) {
@@ -3145,10 +3162,10 @@ if (document.getElementById("rv-stats") && ACTIVE_TITLE) {
             let clevel = Number(who.creator_level) || 0;
             if (isMine) {
                 level = levelNow(currentXp(getStats()));
-                clevel = isAuthor() ? levelFor(authorXp()) : 0;
+                clevel = isAuthor() && creatorTagShown() ? levelFor(authorXp()) : 0;
             }
             if (who.badge) { box.appendChild(textEl("span", "rv-dev", String(who.badge).slice(0, 16))); }
-            if (clevel >= 1 && clevel <= 5) { box.appendChild(textEl("span", "rv-creator", "CREATOR " + clevel)); }
+            if (clevel >= 1 && clevel <= 5) { box.appendChild(textEl("span", "rv-creator c" + clevel, "C" + clevel)); }
             if (level >= 1 && level <= 5) {
                 const icon = document.createElement("span");
                 icon.className = "rv-lv";
@@ -3479,19 +3496,34 @@ function pushProfileName() {
     } catch (error) { /* ignore */ }
 })();
 
+/* The creator tag is optional: you can hide it in Profile, Creator */
+function creatorTagShown() {
+    return loadData("mp_creator_tag", true) !== false;
+}
 /* Send your level and creator level to your account so other readers see them next to your name */
-(function () {
+function pushLevels() {
     try {
         const session = currentSession();
         if (!isSignedIn() || !window.SUPABASE || !session || !session.user) { return; }
         const level = levelNow(currentXp(getStats()));
-        const clevel = isAuthor() ? levelFor(authorXp()) : 0;
+        const clevel = isAuthor() && creatorTagShown() ? levelFor(authorXp()) : 0;
         const stamp = session.user.id + ":" + level + ":" + clevel;
         if (localStorage.getItem("mp_levels_pushed") === stamp) { return; }
         sbUser("PATCH", "profiles?id=eq." + session.user.id, { level: level, creator_level: clevel })
             .then(function () { localStorage.setItem("mp_levels_pushed", stamp); })
             .catch(function () {});
     } catch (error) { /* ignore */ }
+}
+pushLevels();
+(function () {
+    const box = document.getElementById("pf-show-ctag");
+    if (!box) { return; }
+    box.checked = creatorTagShown();
+    box.addEventListener("change", function () {
+        saveData("mp_creator_tag", box.checked);
+        pushLevels();
+        showToast(box.checked ? "Creator tag is shown." : "Creator tag is hidden.");
+    });
 })();
 
 /* ---------- Save progress, history, chapters read and folders to the account ---------- */
