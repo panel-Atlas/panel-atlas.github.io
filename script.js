@@ -2715,12 +2715,57 @@ function planZip(entries, existing) {
     return plan.sort(function (a, b) { return a.number - b.number; });
 }
 
+/* Shows an item's genres as small tags with an Edit genres card (tick boxes). Saves to the series. */
+function genreEditor(t) {
+    const wrap = makeEl("div", "");
+    const GENRE_LIST = ["4-koma", "Action", "Adventure", "Comedy", "Drama", "Fantasy", "Full Color", "Historical", "Horror", "Isekai", "Martial Arts", "Mystery", "Psychological", "Romance", "School Life", "Sci-Fi", "Slice of Life", "Sports", "Supernatural", "Tragedy", "Wuxia", "Xianxia", "Xuanhuan"];
+    const picked = new Set(t.genres || []);
+    const shown = makeEl("div", "adm-shown");
+    function showGenres() {
+        shown.textContent = "";
+        if (!(t.genres || []).length) { shown.appendChild(makeEl("span", "note", "No genres yet")); }
+        (t.genres || []).forEach(function (name) { shown.appendChild(makeEl("span", "adm-tag", name)); });
+    }
+    showGenres();
+    const panel = makeEl("div", "adm-gbox");
+    panel.hidden = true;
+    const grid = makeEl("div", "adm-ggrid");
+    GENRE_LIST.forEach(function (name) {
+        const chip = makeEl("button", "adm-gchip", "");
+        chip.type = "button";
+        chip.appendChild(makeEl("span", "adm-gtick", ""));
+        chip.appendChild(makeEl("span", "", name));
+        chip.setAttribute("aria-pressed", picked.has(name) ? "true" : "false");
+        chip.addEventListener("click", function () {
+            if (picked.has(name)) { picked.delete(name); } else { picked.add(name); }
+            chip.setAttribute("aria-pressed", picked.has(name) ? "true" : "false");
+        });
+        grid.appendChild(chip);
+    });
+    const bar = makeEl("div", "rv-actions");
+    bar.appendChild(smallBtn("Save genres", function () {
+        sbUser("PATCH", "titles?id=eq." + t.id, { genres: Array.from(picked) }, "return=minimal").then(function () {
+            t.genres = Array.from(picked);
+            showGenres();
+            panel.hidden = true;
+            showToast("Genres saved.");
+        }).catch(function (e) { showToast(e.message); });
+    }));
+    bar.appendChild(smallBtn("Cancel", function () { panel.hidden = true; }));
+    panel.appendChild(grid);
+    panel.appendChild(bar);
+    wrap.appendChild(shown);
+    wrap.appendChild(smallBtn("Edit genres", function () { panel.hidden = !panel.hidden; }));
+    wrap.appendChild(panel);
+    return wrap;
+}
+
 function loadMyUploads() {
     const box = document.getElementById("cr-mine");
     const session = currentSession();
     if (!box || !isSignedIn() || !session || !session.user) { return; }
     Promise.all([
-        sbUser("GET", "titles?uploaded_by=eq." + session.user.id + "&select=id,name,status,approved,views,cover,chapters(id,number,title,pages,approved)&order=added.desc"),
+        sbUser("GET", "titles?uploaded_by=eq." + session.user.id + "&select=id,name,status,genres,approved,views,cover,chapters(id,number,title,pages,approved)&order=added.desc"),
         sbUser("GET", "chapter_changes?select=chapter_id,pages").catch(function () { return []; })
     ]).then(function (both) {
         const rows = both[0];
@@ -2751,6 +2796,7 @@ function loadMyUploads() {
             });
             statusRow.appendChild(statusBox);
             card.appendChild(statusRow);
+            card.appendChild(genreEditor(row));
             const chList = makeEl("div", "cr-chlist");
             const chToggle = smallBtn("Show chapters (" + row.chapters.length + ")", function () {
                 chList.hidden = !chList.hidden;
@@ -3810,12 +3856,12 @@ if (document.getElementById("admin-root")) {
             loadStats();
         }).catch(function () { say("Could not check your account."); });
 
-        let reviewPanel, reportsPanel, statsPanel;
+        let reviewPanel, seriesPanel, reportsPanel, statsPanel;
         function buildTabs() {
             root.textContent = "";
             const nav = makeEl("nav", "pf-tabs");
             const panels = {};
-            [["review", "Review"], ["reports", "Reports"], ["stats", "Stats"]].forEach(function (pair, index) {
+            [["review", "Review"], ["series", "Series"], ["reports", "Reports"], ["stats", "Stats"]].forEach(function (pair, index) {
                 const button = makeEl("button", "pf-tab" + (index === 0 ? " active" : ""), pair[1]);
                 button.type = "button";
                 const panel = makeEl("div", "adm-panel");
@@ -3829,9 +3875,11 @@ if (document.getElementById("admin-root")) {
             });
             root.appendChild(nav);
             reviewPanel = panels.review;
+            seriesPanel = panels.series;
             reportsPanel = panels.reports;
             statsPanel = panels.stats;
             root.appendChild(reviewPanel);
+            root.appendChild(seriesPanel);
             root.appendChild(reportsPanel);
             root.appendChild(statsPanel);
         }
@@ -3861,6 +3909,7 @@ if (document.getElementById("admin-root")) {
 
         function load() {
             reviewPanel.textContent = "";
+            seriesPanel.textContent = "";
             reportsPanel.textContent = "";
             sbUser("GET", "titles?select=id,name,approved,author,artist,license,ai,source,summary,genres,cover,uploaded_by,added,chapters(id,number,title,pages,approved)&order=added.desc").then(function (titles) {
                 const pending = titles.filter(function (t) { return !t.approved; });
@@ -3886,6 +3935,15 @@ if (document.getElementById("admin-root")) {
                     }));
                 }
                 chapterOnly.forEach(function (t) { reviewPanel.appendChild(seriesCard(t, true)); });
+                const live = titles.filter(function (t) { return t.approved; });
+                seriesPanel.appendChild(makeEl("h3", "", "Live series (" + live.length + ")"));
+                live.forEach(function (t) {
+                    const card = makeEl("div", "pf-box");
+                    card.appendChild(makeEl("p", "", t.name));
+                    card.appendChild(makeEl("p", "note", "Uploaded by " + (t.author || "?") + " · " + t.chapters.length + " chapters · " + t.id));
+                    card.appendChild(genreEditor(t));
+                    seriesPanel.appendChild(card);
+                });
                 const changeBox = makeEl("div", "");
                 reviewPanel.appendChild(changeBox);
                 sbUser("GET", "chapter_changes?select=chapter_id,user_id,pages,created_at,chapters(id,number,title,pages,titles(name))&order=created_at.asc").then(function (list) {
@@ -3899,15 +3957,17 @@ if (document.getElementById("admin-root")) {
                         card.appendChild(makeEl("p", "note", ch.pages.length + " new pages to replace " + (c.pages || []).length + " old pages"));
                         const strip = makeEl("div", "admin-strip");
                         strip.hidden = true;
+                        const below = makeEl("div", "rv-actions");
                         const bar = makeEl("div", "rv-actions");
                         bar.appendChild(smallBtn("Read it", function () {
-                            if (!strip.childNodes.length) {
+                            if (!strip.dataset.ready) {
+                                strip.dataset.ready = "1";
                                 ch.pages.forEach(function (url) {
                                     const img = document.createElement("img");
                                     img.loading = "lazy";
                                     img.src = url;
                                     img.alt = "";
-                                    strip.appendChild(img);
+                                    strip.insertBefore(img, below);
                                 });
                             }
                             strip.hidden = !strip.hidden;
@@ -3931,7 +3991,6 @@ if (document.getElementById("admin-root")) {
                         decisionButtons(bar);
                         card.appendChild(bar);
                         card.appendChild(strip);
-                        const below = makeEl("div", "rv-actions");
                         decisionButtons(below);
                         strip.appendChild(below);
                         changeBox.appendChild(card);
@@ -4005,47 +4064,7 @@ if (document.getElementById("admin-root")) {
                 card.appendChild(link);
             }
             card.appendChild(makeEl("p", "note", t.summary || ""));
-            if (!chaptersOnly) {
-                const GENRE_LIST = ["4-koma", "Action", "Adventure", "Comedy", "Drama", "Fantasy", "Full Color", "Historical", "Horror", "Isekai", "Martial Arts", "Mystery", "Psychological", "Romance", "School Life", "Sci-Fi", "Slice of Life", "Sports", "Supernatural", "Tragedy", "Wuxia", "Xianxia", "Xuanhuan"];
-                let picked = new Set(t.genres || []);
-                const shown = makeEl("div", "adm-shown");
-                function showGenres() {
-                    shown.textContent = "";
-                    if (!(t.genres || []).length) { shown.appendChild(makeEl("span", "note", "No genres yet")); }
-                    (t.genres || []).forEach(function (name) { shown.appendChild(makeEl("span", "adm-tag", name)); });
-                }
-                showGenres();
-                const panel = makeEl("div", "adm-gbox");
-                panel.hidden = true;
-                const grid = makeEl("div", "adm-ggrid");
-                GENRE_LIST.forEach(function (name) {
-                    const chip = makeEl("button", "adm-gchip", "");
-                    chip.type = "button";
-                    chip.appendChild(makeEl("span", "adm-gtick", ""));
-                    chip.appendChild(makeEl("span", "", name));
-                    chip.setAttribute("aria-pressed", picked.has(name) ? "true" : "false");
-                    chip.addEventListener("click", function () {
-                        if (picked.has(name)) { picked.delete(name); } else { picked.add(name); }
-                        chip.setAttribute("aria-pressed", picked.has(name) ? "true" : "false");
-                    });
-                    grid.appendChild(chip);
-                });
-                const bar = makeEl("div", "rv-actions");
-                bar.appendChild(smallBtn("Save genres", function () {
-                    sbUser("PATCH", "titles?id=eq." + t.id, { genres: Array.from(picked) }, "return=minimal").then(function () {
-                        t.genres = Array.from(picked);
-                        showGenres();
-                        panel.hidden = true;
-                        showToast("Genres saved.");
-                    }).catch(function (e) { showToast(e.message); });
-                }));
-                bar.appendChild(smallBtn("Cancel", function () { panel.hidden = true; }));
-                panel.appendChild(grid);
-                panel.appendChild(bar);
-                card.appendChild(shown);
-                card.appendChild(smallBtn("Edit genres", function () { panel.hidden = !panel.hidden; }));
-                card.appendChild(panel);
-            }
+            if (!chaptersOnly) { card.appendChild(genreEditor(t)); }
             if (t.cover && !chaptersOnly) {
                 const img = document.createElement("img");
                 img.src = t.cover;
