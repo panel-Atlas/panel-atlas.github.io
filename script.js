@@ -1505,16 +1505,27 @@ if (document.getElementById("reader-bar") && typeof ACTIVE_TITLE !== "undefined"
         }
         if (changed) { saveData("mp_stats", stats); }
     }
+    function markCurrent() {
+        const label = document.querySelector(".chapter-nav span");
+        const number = label ? label.textContent.replace(/\D/g, "") : ACTIVE_CHAPTER.number;
+        markRead(ACTIVE_TITLE.id + "-ch" + number);
+    }
     const endBox = document.querySelector(".reader-end");
     if (endBox && "IntersectionObserver" in window) {
         new IntersectionObserver(function (entries) {
-            if (entries[0].isIntersecting) {
-                const label = document.querySelector(".chapter-nav span");
-                const number = label ? label.textContent.replace(/\D/g, "") : ACTIVE_CHAPTER.number;
-                markRead(ACTIVE_TITLE.id + "-ch" + number);
-            }
+            if (entries[0].isIntersecting) { markCurrent(); }
         }).observe(endBox);
     }
+    /* Also count a chapter once you have scrolled past about 80% of it */
+    let counted = false;
+    window.addEventListener("scroll", function () {
+        if (counted) { return; }
+        const total = document.documentElement.scrollHeight;
+        if (total > window.innerHeight * 2 && (window.scrollY + window.innerHeight) / total >= 0.8) {
+            counted = true;
+            markCurrent();
+        }
+    }, { passive: true });
 }
 
 function makeBadgeStrip(who, isMine) {
