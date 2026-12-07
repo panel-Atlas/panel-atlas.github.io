@@ -1517,18 +1517,171 @@ if (document.getElementById("reader-bar") && typeof ACTIVE_TITLE !== "undefined"
     }
 }
 
-/* One line of a person's review list: series name, stars, comment, date */
-function reviewLine(r) {
-    const box = makeEl("div", "pf-box");
-    const head = makeEl("p", "");
-    const link = makeEl("a", "", (r.titles && r.titles.name) || r.title_id);
-    link.href = "details.html?title=" + encodeURIComponent(r.title_id);
-    head.appendChild(link);
-    head.appendChild(makeEl("span", "", "  " + "\u2605".repeat(r.rating) + "\u2606".repeat(5 - r.rating)));
-    box.appendChild(head);
-    if (r.body) { box.appendChild(makeEl("p", "note", r.body)); }
-    box.appendChild(makeEl("p", "note", new Date(r.updated_at || r.created_at).toLocaleDateString()));
-    return box;
+function makeBadgeStrip(who, isMine) {
+const box = textEl("span", "rv-badges", "");
+who = who || {};
+let level = Number(who.level) || 0;
+let clevel = Number(who.creator_level) || 0;
+if (isMine) {
+    level = levelNow(currentXp(getStats()));
+    clevel = isAuthor() && creatorTagShown() ? levelFor(authorXp()) : 0;
+}
+if (who.badge) { box.appendChild(textEl("span", "rv-dev", String(who.badge).slice(0, 16))); }
+if (clevel >= 1 && clevel <= 5) { box.appendChild(textEl("span", "rv-creator c" + clevel, "C" + clevel)); }
+if (level >= 1 && level <= 5) {
+    const icon = document.createElement("span");
+    icon.className = "rv-lv";
+    icon.innerHTML = levelIcon(level);
+    box.appendChild(icon);
+}
+return box;
+}
+
+
+/* Review profile: stats card, rating breakdown, filters and one card per review. Used on your own profile and on public profiles. */
+function renderReviewProfile(box, uid, mine) {
+    const base = window.SUPABASE.url + "/rest/v1/";
+    const head = { headers: { apikey: window.SUPABASE.key } };
+    function get(path) { return fetch(base + path, head).then(function (r) { return r.ok ? r.json() : Promise.reject(new Error("no")); }); }
+    box.textContent = "Loading...";
+    const revs = get("reviews?user_id=eq." + encodeURIComponent(uid) + "&select=rating,body,created_at,updated_at,title_id,titles(name,cover),review_likes(user_id),review_replies(id)&order=created_at.desc&limit=200");
+    const prof = get("profiles?id=eq." + encodeURIComponent(uid) + "&select=username,level,creator_level,badge")
+        .catch(function () { return get("profiles?id=eq." + encodeURIComponent(uid) + "&select=username"); })
+        .catch(function () { return []; });
+    Promise.all([revs, prof]).then(function (both) {
+        const rows = both[0];
+        const who = both[1][0] || {};
+        const shownName = mine ? (getProfile().name || who.username || "Reader") : (who.username || "Reader");
+        box.textContent = "";
+        if (!rows.length) { box.appendChild(makeEl("p", "note", mine ? "No reviews yet. Open a series and write one." : "No reviews yet.")); return; }
+
+        const total = rows.length;
+        const sum = rows.reduce(function (n, r) { return n + r.rating; }, 0);
+        const likes = rows.reduce(function (n, r) { return n + (r.review_likes || []).length; }, 0);
+        const replies = rows.reduce(function (n, r) { return n + (r.review_replies || []).length; }, 0);
+        const withText = rows.filter(function (r) { return r.body && r.body.trim(); }).length;
+
+        const card = makeEl("div", "rp-card");
+        card.appendChild(makeEl("div", "rp-card-head", "\u2605  Review Stats"));
+        const grid = makeEl("div", "rp-grid");
+        [[String(total), "REVIEWS"], ["\u2605 " + (sum / total).toFixed(2), "AVG RATING"], [String(likes), "LIKES RECEIVED"], [String(replies), "REPLIES RECEIVED"]].forEach(function (pair) {
+            const cell = makeEl("div", "rp-cell");
+            cell.appendChild(makeEl("b", "", pair[0]));
+            cell.appendChild(makeEl("span", "", pair[1]));
+            grid.appendChild(cell);
+        });
+        const wide = makeEl("div", "rp-cell rp-wide");
+        wide.appendChild(makeEl("b", "", String(withText)));
+        wide.appendChild(makeEl("span", "", "WITH COMMENTS"));
+        grid.appendChild(wide);
+        card.appendChild(grid);
+        card.appendChild(makeEl("div", "rp-sub", "RATING BREAKDOWN"));
+        const colours = { 5: "#22c55e", 4: "#84cc16", 3: "#eab308", 2: "#f97316", 1: "#ef4444" };
+        [5, 4, 3, 2, 1].forEach(function (star) {
+            const n = rows.filter(function (r) { return r.rating === star; }).length;
+            const line = makeEl("div", "rp-bar-row");
+            line.appendChild(makeEl("span", "rp-bar-label", star + " \u2605"));
+            const track = makeEl("div", "rp-track");
+            const fill = makeEl("div", "rp-fill");
+            fill.style.width = Math.round(n / total * 100) + "%";
+            fill.style.background = colours[star];
+            track.appendChild(fill);
+            line.appendChild(track);
+            line.appendChild(makeEl("span", "rp-bar-count", String(n)));
+            card.appendChild(line);
+        });
+        box.appendChild(card);
+
+        /* filters */
+        let onlyText = false;
+        let sortBy = "new";
+        const filterBtn = makeEl("button", "rp-filter-btn", "Review Filters");
+        filterBtn.type = "button";
+        const panel = makeEl("div", "rp-filter-panel");
+        panel.hidden = true;
+        const textBox = makeEl("label", "pf-check");
+        const textCheck = document.createElement("input");
+        textCheck.type = "checkbox";
+        textBox.appendChild(textCheck);
+        textBox.appendChild(document.createTextNode(" Only reviews with comments"));
+        const sortSel = makeEl("select", "pf-input");
+        [["new", "Newest first"], ["old", "Oldest first"], ["high", "Highest rating"], ["low", "Lowest rating"]].forEach(function (pair) {
+            const o = makeEl("option", "", pair[1]);
+            o.value = pair[0];
+            sortSel.appendChild(o);
+        });
+        panel.appendChild(textBox);
+        panel.appendChild(sortSel);
+        filterBtn.addEventListener("click", function () { panel.hidden = !panel.hidden; });
+        box.appendChild(filterBtn);
+        box.appendChild(panel);
+        const list = makeEl("div", "");
+        box.appendChild(list);
+
+        function draw() {
+            list.textContent = "";
+            const shown = rows.filter(function (r) { return !onlyText || (r.body && r.body.trim()); });
+            shown.sort(function (a, b) {
+                if (sortBy === "high") { return b.rating - a.rating; }
+                if (sortBy === "low") { return a.rating - b.rating; }
+                const x = new Date(a.created_at), y = new Date(b.created_at);
+                return sortBy === "old" ? x - y : y - x;
+            });
+            if (!shown.length) { list.appendChild(makeEl("p", "note", "No reviews match.")); return; }
+            shown.forEach(function (r) {
+                const t = r.titles || {};
+                const series = makeEl("a", "rp-series");
+                series.href = "details.html?title=" + encodeURIComponent(r.title_id);
+                if (t.cover) {
+                    const img = document.createElement("img");
+                    img.src = t.cover;
+                    img.alt = "";
+                    img.loading = "lazy";
+                    series.appendChild(img);
+                }
+                const nameBox = makeEl("div", "");
+                nameBox.appendChild(makeEl("b", "", t.name || r.title_id));
+                nameBox.appendChild(makeEl("span", "", r.updated_at ? "Edited " + new Date(r.updated_at).toLocaleDateString() : "Reviewed " + new Date(r.created_at).toLocaleDateString()));
+                series.appendChild(nameBox);
+                list.appendChild(series);
+
+                const item = makeEl("div", "rp-review");
+                const top = makeEl("div", "rp-top");
+                const who2 = makeEl("span", "rp-who");
+                who2.appendChild(makeBadgeStrip(who, mine));
+                who2.appendChild(makeEl("b", "", shownName));
+                top.appendChild(who2);
+                top.appendChild(makeEl("span", "rp-date", new Date(r.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })));
+                item.appendChild(top);
+                item.appendChild(makeEl("div", "rp-stars", "\u2605".repeat(r.rating) + "\u2606".repeat(5 - r.rating)));
+                if (r.body && r.body.trim()) {
+                    const text = makeEl("p", "rp-text", r.body);
+                    item.appendChild(text);
+                    if (r.body.length > 160) {
+                        text.classList.add("clamp");
+                        const more = makeEl("button", "rp-more", "Show more");
+                        more.type = "button";
+                        more.addEventListener("click", function () {
+                            const open = text.classList.toggle("clamp");
+                            more.textContent = open ? "Show more" : "Show less";
+                        });
+                        item.appendChild(more);
+                    }
+                }
+                const foot = makeEl("div", "rp-foot");
+                const rc = (r.review_replies || []).length;
+                const link = makeEl("a", "", "VIEW " + rc + (rc === 1 ? " REPLY" : " REPLIES"));
+                link.href = "details.html?title=" + encodeURIComponent(r.title_id);
+                foot.appendChild(link);
+                foot.appendChild(makeEl("span", "rp-likes", "\uD83D\uDC4D " + (r.review_likes || []).length));
+                item.appendChild(foot);
+                list.appendChild(item);
+            });
+        }
+        textCheck.addEventListener("change", function () { onlyText = textCheck.checked; draw(); });
+        sortSel.addEventListener("change", function () { sortBy = sortSel.value; draw(); });
+        draw();
+    }).catch(function () { box.textContent = "Could not load reviews."; });
 }
 
 /* ---------- Profile page ---------- */
@@ -1572,11 +1725,7 @@ if (profileForm) {
         if (!box) { return; }
         const session = currentSession();
         if (!isSignedIn() || !session || !session.user || !window.SUPABASE) { box.textContent = "Log in to see your reviews."; return; }
-        sbUser("GET", "reviews?user_id=eq." + session.user.id + "&select=rating,body,created_at,updated_at,title_id,titles(name)&order=created_at.desc&limit=50").then(function (rows) {
-            box.textContent = "";
-            if (!rows || !rows.length) { box.appendChild(makeEl("p", "note", "No reviews yet. Open a series and write one.")); return; }
-            rows.forEach(function (r) { box.appendChild(reviewLine(r)); });
-        }).catch(function () { box.textContent = "Could not load your reviews."; });
+        renderReviewProfile(box, session.user.id, true);
     })();
 
     /* Stats, level and badges */
@@ -3342,25 +3491,7 @@ if (document.getElementById("rv-stats") && ACTIVE_TITLE) {
         function pretty(ms) { return new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }); }
 
         /* Developer badge, creator tag and level badge shown before a name. Your own are always live. */
-        function badgeStrip(who, isMine) {
-            const box = textEl("span", "rv-badges", "");
-            who = who || {};
-            let level = Number(who.level) || 0;
-            let clevel = Number(who.creator_level) || 0;
-            if (isMine) {
-                level = levelNow(currentXp(getStats()));
-                clevel = isAuthor() && creatorTagShown() ? levelFor(authorXp()) : 0;
-            }
-            if (who.badge) { box.appendChild(textEl("span", "rv-dev", String(who.badge).slice(0, 16))); }
-            if (clevel >= 1 && clevel <= 5) { box.appendChild(textEl("span", "rv-creator c" + clevel, "C" + clevel)); }
-            if (level >= 1 && level <= 5) {
-                const icon = document.createElement("span");
-                icon.className = "rv-lv";
-                icon.innerHTML = levelIcon(level);
-                box.appendChild(icon);
-            }
-            return box;
-        }
+        function badgeStrip(who, isMine) { return makeBadgeStrip(who, isMine); }
 
         function nameLink(uid, name) {
             const el = uid ? textEl("a", "rv-card-name", name) : textEl("span", "rv-card-name", name);
@@ -3710,12 +3841,7 @@ if (document.getElementById("u-name")) {
             chip("10 chapters", (Number(p.chapters_read) || 0) >= 10);
             chip("1 hour reader", seconds >= 3600);
         }).catch(function () { info.textContent = "Could not load this profile."; });
-        const list = document.getElementById("u-reviews");
-        get("reviews?user_id=eq." + encodeURIComponent(uid) + "&select=rating,body,created_at,updated_at,title_id,titles(name)&order=created_at.desc&limit=50").then(function (rows) {
-            list.textContent = "";
-            if (!rows.length) { list.appendChild(makeEl("p", "note", "No reviews yet.")); return; }
-            rows.forEach(function (r) { list.appendChild(reviewLine(r)); });
-        }).catch(function () { list.textContent = "Could not load reviews."; });
+        renderReviewProfile(document.getElementById("u-reviews"), uid, false);
     })();
 }
 
