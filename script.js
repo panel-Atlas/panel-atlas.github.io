@@ -1517,22 +1517,32 @@ if (document.getElementById("reader-bar") && typeof ACTIVE_TITLE !== "undefined"
     }
 }
 
+/* One line of a person's review list: series name, stars, comment, date */
+function reviewLine(r) {
+    const box = makeEl("div", "pf-box");
+    const head = makeEl("p", "");
+    const link = makeEl("a", "", (r.titles && r.titles.name) || r.title_id);
+    link.href = "details.html?title=" + encodeURIComponent(r.title_id);
+    head.appendChild(link);
+    head.appendChild(makeEl("span", "", "  " + "\u2605".repeat(r.rating) + "\u2606".repeat(5 - r.rating)));
+    box.appendChild(head);
+    if (r.body) { box.appendChild(makeEl("p", "note", r.body)); }
+    box.appendChild(makeEl("p", "note", new Date(r.updated_at || r.created_at).toLocaleDateString()));
+    return box;
+}
+
 /* ---------- Profile page ---------- */
 const profileForm = document.getElementById("profile-form");
 if (profileForm) {
     const nameInput = document.getElementById("profile-name");
-    const bioInput = document.getElementById("profile-bio");
-    const avatar = document.getElementById("profile-avatar");
     const shownName = document.getElementById("profile-shown-name");
     const profile = getProfile();
 
     nameInput.value = profile.name;
-    bioInput.value = profile.bio;
 
     function showProfile() {
         const name = nameInput.value.trim() || "Guest reader";
         shownName.textContent = name;
-        avatar.textContent = nameInput.value.trim() ? nameInput.value.trim().charAt(0).toUpperCase() : "?";
     }
     showProfile();
     nameInput.addEventListener("input", showProfile);
@@ -1541,11 +1551,10 @@ if (profileForm) {
     profileForm.addEventListener("submit", function (event) {
         event.preventDefault();
         const old = loadData("mp_profile", {});
-        saveData("mp_profile", { name: nameInput.value.trim(), bio: bioInput.value.trim(), joined: old.joined || new Date().toISOString() });
+        saveData("mp_profile", { name: nameInput.value.trim(), bio: "", joined: old.joined || new Date().toISOString() });
         if (typeof pushProfileName === "function") { pushProfileName(); }
         showToast("Saved.");
         showProfile();
-        fillBio();
     });
 
     /* First visit: remember the day the profile started */
@@ -1556,11 +1565,19 @@ if (profileForm) {
     }
     document.getElementById("pf-joined").textContent = "Joined " + new Date(stored.joined).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 
-    function fillBio() {
-        const bio = bioInput.value.trim();
-        document.getElementById("pf-bio").textContent = bio || "Nothing here yet. Add a few words in Settings.";
-    }
-    fillBio();
+
+    /* My reviews, from the server */
+    (function () {
+        const box = document.getElementById("pf-my-reviews");
+        if (!box) { return; }
+        const session = currentSession();
+        if (!isSignedIn() || !session || !session.user || !window.SUPABASE) { box.textContent = "Log in to see your reviews."; return; }
+        sbUser("GET", "reviews?user_id=eq." + session.user.id + "&select=rating,body,created_at,updated_at,title_id,titles(name)&order=created_at.desc&limit=50").then(function (rows) {
+            box.textContent = "";
+            if (!rows || !rows.length) { box.appendChild(makeEl("p", "note", "No reviews yet. Open a series and write one.")); return; }
+            rows.forEach(function (r) { box.appendChild(reviewLine(r)); });
+        }).catch(function () { box.textContent = "Could not load your reviews."; });
+    })();
 
     /* Stats, level and badges */
     const stats = getStats();
@@ -3644,6 +3661,64 @@ if (document.getElementById("rv-stats") && ACTIVE_TITLE) {
     })();
 }
 
+/* ---------- Public profile page (user.html): read-only ---------- */
+if (document.getElementById("u-name")) {
+    (function () {
+        const uid = new URLSearchParams(location.search).get("u");
+        const info = document.getElementById("u-info");
+        if (!uid || !window.SUPABASE) { info.textContent = "Profile not found."; return; }
+        const base = window.SUPABASE.url + "/rest/v1/";
+        const head = { headers: { apikey: window.SUPABASE.key } };
+        function get(path) { return fetch(base + path, head).then(function (r) { return r.ok ? r.json() : Promise.reject(new Error("no")); }); }
+        const full = "profiles?id=eq." + encodeURIComponent(uid) + "&select=username,created_at,level,creator_level,badge,read_seconds,chapters_read,xp";
+        get(full).catch(function () { return get("profiles?id=eq." + encodeURIComponent(uid) + "&select=username,created_at"); }).then(function (rows) {
+            if (!rows.length) { info.textContent = "Profile not found."; return; }
+            const p = rows[0];
+            const name = p.username || "Reader";
+            document.getElementById("u-name").textContent = name;
+            document.title = name + " - Panel Atlas";
+            const level = Math.min(5, Math.max(1, Number(p.level) || 1));
+            const seconds = Number(p.read_seconds) || 0;
+            const hours = seconds / 3600;
+            const joined = new Date(p.created_at).toLocaleDateString("en-US", { month: "long", year: "numeric" });
+            info.textContent = "Joined " + joined;
+            document.getElementById("u-icon").innerHTML = levelIcon(level);
+            document.getElementById("u-badge").textContent = "Level " + level;
+            document.getElementById("u-hours").textContent = hours < 10 ? hours.toFixed(1) : String(Math.round(hours));
+            document.getElementById("u-chapters").textContent = String(Number(p.chapters_read) || 0);
+            const floors = levelFloors();
+            const xp = Math.max(Number(p.xp) || 0, floors[level]);
+            document.getElementById("u-level").textContent = "LV " + level;
+            const fill = document.getElementById("u-bar-fill");
+            if (level >= 5) {
+                document.getElementById("u-xp").textContent = xp + " XP (max level)";
+                fill.style.width = "100%";
+            } else {
+                document.getElementById("u-xp").textContent = xp + " / " + floors[level + 1] + " XP";
+                fill.style.width = Math.min(100, Math.round((xp - floors[level]) / (floors[level + 1] - floors[level]) * 100)) + "%";
+            }
+            const box = document.getElementById("u-badges");
+            function chip(text, on, extra) {
+                const c = makeEl("span", "pf-chip" + (on ? " on" : "") + (extra ? " " + extra : ""), text);
+                box.appendChild(c);
+            }
+            if (p.badge) { box.appendChild(makeEl("span", "rv-dev", String(p.badge).slice(0, 16))); }
+            const clevel = Number(p.creator_level) || 0;
+            if (clevel >= 1 && clevel <= 5) { box.appendChild(makeEl("span", "rv-creator c" + clevel, "C" + clevel + " Creator")); }
+            chip("Joined " + joined, true);
+            chip("First chapter", (Number(p.chapters_read) || 0) >= 1);
+            chip("10 chapters", (Number(p.chapters_read) || 0) >= 10);
+            chip("1 hour reader", seconds >= 3600);
+        }).catch(function () { info.textContent = "Could not load this profile."; });
+        const list = document.getElementById("u-reviews");
+        get("reviews?user_id=eq." + encodeURIComponent(uid) + "&select=rating,body,created_at,updated_at,title_id,titles(name)&order=created_at.desc&limit=50").then(function (rows) {
+            list.textContent = "";
+            if (!rows.length) { list.appendChild(makeEl("p", "note", "No reviews yet.")); return; }
+            rows.forEach(function (r) { list.appendChild(reviewLine(r)); });
+        }).catch(function () { list.textContent = "Could not load reviews."; });
+    })();
+}
+
 /* Keep the profile name on your account so other readers see it */
 function pushProfileName() {
     const session = currentSession();
@@ -3670,16 +3745,22 @@ function pushProfileName() {
 function creatorTagShown() {
     return loadData("mp_creator_tag", true) !== false;
 }
-/* Send your level and creator level to your account so other readers see them next to your name */
+/* Send your level, creator level and reading totals to your account so your public profile can show them */
 function pushLevels() {
     try {
         const session = currentSession();
         if (!isSignedIn() || !window.SUPABASE || !session || !session.user) { return; }
-        const level = levelNow(currentXp(getStats()));
+        const stats = getStats();
+        const xp = currentXp(stats);
+        const level = levelNow(xp);
         const clevel = isAuthor() && creatorTagShown() ? levelFor(authorXp()) : 0;
-        const stamp = session.user.id + ":" + level + ":" + clevel;
+        const seconds = Math.floor((stats.seconds || 0) / 600) * 600;
+        const chapters = stats.read.length;
+        const stamp = session.user.id + ":" + level + ":" + clevel + ":" + seconds + ":" + chapters + ":" + xp;
         if (localStorage.getItem("mp_levels_pushed") === stamp) { return; }
-        sbUser("PATCH", "profiles?id=eq." + session.user.id, { level: level, creator_level: clevel })
+        const path = "profiles?id=eq." + session.user.id;
+        sbUser("PATCH", path, { level: level, creator_level: clevel, read_seconds: seconds, chapters_read: chapters, xp: xp })
+            .catch(function () { return sbUser("PATCH", path, { level: level, creator_level: clevel }); })
             .then(function () { localStorage.setItem("mp_levels_pushed", stamp); })
             .catch(function () {});
     } catch (error) { /* ignore */ }
