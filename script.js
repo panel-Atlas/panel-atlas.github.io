@@ -227,6 +227,44 @@ function linkToDetails(el, item) {
     return a;
 }
 
+/* One small cover card, used on the Home page and in Related Series */
+function buildHomeCard(item, asCompleted) {
+        const card = document.createElement("div");
+        card.className = "home-card";
+        if (item.cover) {
+            const image = document.createElement("img");
+            image.src = item.cover;
+            image.className = "home-img";
+            image.alt = "";
+            card.appendChild(linkToDetails(image, item));
+        } else {
+            card.appendChild(textEl("div", "cover-placeholder", "No Cover"));
+        }
+        const name = document.createElement("h3");
+        name.textContent = item.name;
+        const label = document.createElement("p");
+        const bold = document.createElement("b");
+        const last = lastChapter(item);
+        bold.textContent = asCompleted ? "Completed" : "Ch-" + (last ? last.number : 0);
+        label.appendChild(bold);
+        if (item.chapters.length) {
+            const link = document.createElement("a");
+            link.href = detailsHref(item);
+            link.className = "detail-btn";
+            link.appendChild(name);
+            card.appendChild(link);
+            const read = document.createElement("a");
+            read.href = last ? chapterHref(item.id, last.number) : "#";
+            read.className = "reader-btn";
+            read.appendChild(label);
+            card.appendChild(read);
+        } else {
+            card.appendChild(name);
+            card.appendChild(label);
+        }
+    return card;
+}
+
 document.querySelectorAll("[data-home]").forEach(function (box) {
     const all = (window.TITLES || []).filter(function (item) { return item.chapters.length; });
     const by = box.dataset.home;
@@ -251,40 +289,7 @@ document.querySelectorAll("[data-home]").forEach(function (box) {
         box.appendChild(textEl("p", "note", "Nothing here yet."));
     }
     list.slice(0, 10).forEach(function (item) {
-        const card = document.createElement("div");
-        card.className = "home-card";
-        if (item.cover) {
-            const image = document.createElement("img");
-            image.src = item.cover;
-            image.className = "home-img";
-            image.alt = "";
-            card.appendChild(linkToDetails(image, item));
-        } else {
-            card.appendChild(textEl("div", "cover-placeholder", "No Cover"));
-        }
-        const name = document.createElement("h3");
-        name.textContent = item.name;
-        const label = document.createElement("p");
-        const bold = document.createElement("b");
-        const last = lastChapter(item);
-        bold.textContent = by === "completed" ? "Completed" : "Ch-" + (last ? last.number : 0);
-        label.appendChild(bold);
-        if (item.chapters.length) {
-            const link = document.createElement("a");
-            link.href = detailsHref(item);
-            link.className = "detail-btn";
-            link.appendChild(name);
-            card.appendChild(link);
-            const read = document.createElement("a");
-            read.href = last ? chapterHref(item.id, last.number) : "#";
-            read.className = "reader-btn";
-            read.appendChild(label);
-            card.appendChild(read);
-        } else {
-            card.appendChild(name);
-            card.appendChild(label);
-        }
-        box.appendChild(card);
+        box.appendChild(buildHomeCard(item, by === "completed"));
     });
     if (list.length) {
         const more = document.createElement("a");
@@ -295,6 +300,7 @@ document.querySelectorAll("[data-home]").forEach(function (box) {
         box.appendChild(more);
     }
 });
+
 
 const filterListBox = document.getElementById("novel-list");
 if (filterListBox) {
@@ -688,6 +694,23 @@ const ACTIVE_CHAPTER = ACTIVE_TITLE
 function chapterHref(titleId, number) {
     return "reader.html?title=" + titleId + "&ch=" + number;
 }
+
+/* Related Series on the details page: same genres, best match first, at most 5 */
+(function () {
+    const box = document.getElementById("related-box");
+    if (!box || typeof ACTIVE_TITLE === "undefined" || !ACTIVE_TITLE) { return; }
+    const mine = new Set((ACTIVE_TITLE.genres || []).map(slugOf));
+    const scored = (window.TITLES || []).filter(function (item) { return item.id !== ACTIVE_TITLE.id && item.chapters.length; }).map(function (item) {
+        const shared = (item.genres || []).map(slugOf).filter(function (g) { return mine.has(g); }).length;
+        return { item: item, shared: shared };
+    }).filter(function (x) { return x.shared > 0; }).sort(function (a, b) {
+        return b.shared - a.shared || (b.item.views || 0) - (a.item.views || 0);
+    }).slice(0, 5);
+    box.classList.add("home-swipe");
+    if (!scored.length) { box.appendChild(textEl("p", "note", "No related series yet.")); return; }
+    scored.forEach(function (x) { box.appendChild(buildHomeCard(x.item, false)); });
+})();
+
 
 
 function loadData(key, fallback) {
