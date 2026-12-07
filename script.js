@@ -228,19 +228,29 @@ function linkToDetails(el, item) {
 }
 
 document.querySelectorAll("[data-home]").forEach(function (box) {
-    const all = (window.TITLES || []).slice();
+    const all = (window.TITLES || []).filter(function (item) { return item.chapters.length; });
     const by = box.dataset.home;
     let list;
+    let moreLink;
     if (by === "new") {
         list = all.sort(function (a, b) { return b.added.localeCompare(a.added); });
+        moreLink = "filter.html?sort=added";
     } else if (by === "popular") {
-        list = all.sort(function (a, b) { return b.reviews - a.reviews; });
+        list = all.sort(function (a, b) { return (b.views || 0) - (a.views || 0); });
+        moreLink = "filter.html?sort=views";
     } else if (by === "updated") {
-        list = all.sort(function (a, b) { return b.updated.localeCompare(a.updated); });
+        /* only series that already existed and got a new chapter, not brand new ones */
+        list = all.filter(function (item) { return item.updated > item.added; }).sort(function (a, b) { return b.updated.localeCompare(a.updated); });
+        moreLink = "filter.html?sort=updated";
     } else {
-        list = all.filter(function (item) { return item.status.toLowerCase() === "completed"; });
+        list = all.filter(function (item) { return item.status.toLowerCase() === "completed"; }).sort(function (a, b) { return b.updated.localeCompare(a.updated); });
+        moreLink = "filter.html?status=completed&sort=updated";
     }
-    list.slice(0, 2).forEach(function (item) {
+    box.classList.add("home-swipe");
+    if (!list.length) {
+        box.appendChild(textEl("p", "note", "Nothing here yet."));
+    }
+    list.slice(0, 10).forEach(function (item) {
         const card = document.createElement("div");
         card.className = "home-card";
         if (item.cover) {
@@ -276,6 +286,14 @@ document.querySelectorAll("[data-home]").forEach(function (box) {
         }
         box.appendChild(card);
     });
+    if (list.length) {
+        const more = document.createElement("a");
+        more.href = moreLink;
+        more.className = "home-card home-more";
+        more.appendChild(textEl("span", "", "More"));
+        more.appendChild(textEl("small", "", list.length > 10 ? "See all " + list.length : "Open the filter"));
+        box.appendChild(more);
+    }
 });
 
 const filterListBox = document.getElementById("novel-list");
@@ -291,6 +309,7 @@ if (filterListBox) {
         card.dataset.genres = item.genres.map(slugOf).join(" ");
         card.dataset.added = item.added;
         card.dataset.updated = item.updated;
+        card.dataset.views = String(item.views || 0);
         card.dataset.chapters = String(item.chapters.length);
         card.dataset.rating = String(item.rating);
         card.dataset.reviews = String(item.reviews);
@@ -501,7 +520,7 @@ if (novelList) {
         /* Sort every card, then keep the "No titles found" message last */
         cards
             .map(function (card, index) {
-                return { card: card, index: index, time: Date.parse(card.dataset[state.sort]) || 0 };
+                return { card: card, index: index, time: state.sort === "views" ? Number(card.dataset.views) || 0 : Date.parse(card.dataset[state.sort]) || 0 };
             })
             .sort(function (a, b) {
                 const difference = state.direction === "asc" ? a.time - b.time : b.time - a.time;
@@ -629,6 +648,19 @@ if (novelList) {
     const wantedType = new URLSearchParams(window.location.search).get("type");
     if (wantedType && Array.from(typeSelect.options).some(function (o) { return o.value === wantedType.toLowerCase(); })) {
         writeState(Object.assign({}, applied === EMPTY_STATE ? EMPTY_STATE : readState(), { type: wantedType.toLowerCase() }));
+    }
+
+    /* Or with the status and order chosen, e.g. filter.html?status=completed&sort=views (from the Home page "More" cards) */
+    const query = new URLSearchParams(window.location.search);
+    const fromHome = {};
+    ["status", "length", "ai"].forEach(function (key) {
+        const value = (query.get(key) || "").toLowerCase();
+        if (value && panel.querySelector('input[name="' + key + '"][value="' + value + '"]')) { fromHome[key] = value; }
+    });
+    const wantedSort = (query.get("sort") || "").toLowerCase();
+    if (Array.from(orderBy.options).some(function (o) { return o.value === wantedSort; })) { fromHome.sort = wantedSort; }
+    if (Object.keys(fromHome).length) {
+        writeState(Object.assign({}, readState(), fromHome));
     }
 
     commit();

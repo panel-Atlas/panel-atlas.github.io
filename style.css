@@ -3023,3 +3023,44 @@ a.cover-link{color:inherit;text-decoration:none;display:contents}
 .adm-head img{width:72px;flex:none;border-radius:8px;object-fit:cover;aspect-ratio:2/3}
 .adm-head-text{min-width:0;flex:1;overflow-wrap:anywhere}
 .adm-head-text p{margin:0 0 4px}
+
+/* Home page rows: swipe sideways */
+.home-container.home-swipe{
+    flex-wrap:nowrap;
+    justify-content:flex-start;
+    gap:12px;
+    overflow-x:auto;
+    scroll-snap-type:x proximity;
+    -webkit-overflow-scrolling:touch;
+    padding-bottom:8px;
+}
+.home-swipe .home-card{
+    flex:0 0 140px;
+    width:140px;
+    scroll-snap-align:start;
+}
+.home-swipe .home-img,
+.home-swipe .cover-placeholder{
+    height:200px;
+}
+.home-swipe .home-card h3{
+    font-size:15px;
+    overflow:hidden;
+    display:-webkit-box;
+    -webkit-line-clamp:2;
+    -webkit-box-orient:vertical;
+}
+.home-more{
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+    height:200px;
+    border:2px dashed currentColor;
+    border-radius:5px;
+    text-decoration:none;
+    color:inherit;
+    font-weight:700;
+    font-size:18px;
+}
+.home-more small{font-weight:400;font-size:12px;margin-top:4px}
