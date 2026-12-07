@@ -2634,9 +2634,16 @@ if (creatorForm) {
         if (cover.length !== 1) { list.push("Add one cover image."); }
         else if (badFiles(cover, MAX_COVER_BYTES).length) { list.push("The cover must be WebP, JPG or PNG, up to 10 MB."); }
         const pages = document.getElementById("cr-pages").files;
+        const zipFiles = document.getElementById("cr-zip").files;
+        if (zipFiles.length) {
+            if (pages.length) { list.push("Use either the pages above or the ZIP, not both."); }
+            else if (!zipReady) { list.push("Reading the ZIP..."); }
+            else if (!formPlan.length) { list.push("No pictures found in this ZIP."); }
+        }
         const pageTotal = pieceTotal === null ? pages.length : pieceTotal;
         document.getElementById("cr-page-count").textContent = pages.length + (pages.length === 1 ? " file" : " files") + " added = " + pageTotal + (pageTotal === 1 ? " page" : " pages") + " (tall pictures are cut into pages)";
-        if (pageTotal < MIN_PAGES) { list.push("Chapter 1 needs at least " + MIN_PAGES + " pages (you have " + pageTotal + ")."); }
+        if (zipFiles.length) { /* the ZIP brings the chapters */ }
+        else if (pageTotal < MIN_PAGES) { list.push("Chapter 1 needs at least " + MIN_PAGES + " pages (you have " + pageTotal + ")."); }
         else if (pageTotal > MAX_PAGES) { list.push("A chapter can have at most " + MAX_PAGES + " pages."); }
         else if (badFiles(pages, MAX_PAGE_BYTES).length) { list.push("Every page must be WebP, JPG or PNG, up to 10 MB."); }
         if (!document.getElementById("cr-rights").checked) { list.push("Confirm that you own this work or have permission."); }
@@ -2651,6 +2658,23 @@ if (creatorForm) {
         submit.disabled = !(signedIn && list.length === 0);
     }
 
+    let zipReady = false;
+    let formPlan = [];
+    document.getElementById("cr-zip").addEventListener("change", function () {
+        const zf = this.files[0];
+        zipReady = false;
+        formPlan = [];
+        const note = document.getElementById("cr-zip-note");
+        note.textContent = "";
+        check();
+        if (!zf) { return; }
+        readZipList(zf).then(function (entries) {
+            formPlan = planZip(entries, []);
+            zipReady = true;
+            note.textContent = formPlan.length + " chapters found in the ZIP (" + formPlan.map(function (c) { return c.files.length; }).join(", ") + " pictures).";
+            check();
+        }).catch(function (e) { zipReady = true; note.textContent = e.message; check(); });
+    });
     let pieceTotal = null;
     document.getElementById("cr-pages").addEventListener("change", function () {
         pieceTotal = null;
@@ -2670,13 +2694,31 @@ if (creatorForm) {
         const slug = (val("cr-title").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "series") + "-" + Math.random().toString(36).slice(2, 6);
         const cover = document.getElementById("cr-cover").files[0];
         const pages = sortedFiles(document.getElementById("cr-pages").files);
+        const zipFile = document.getElementById("cr-zip").files[0];
         submit.disabled = true;
         const progress = function (done, total) { submit.textContent = "Uploading " + done + " of " + total + "..."; };
         const total = (pieceTotal === null ? pages.length : pieceTotal) + 1;
+        const titleRow = function (coverUrl) {
+            return {
+                id: slug, name: val("cr-title"), type: val("cr-type"), status: val("cr-status"),
+                author: who, artist: needsArtist ? val("cr-artist") : who,
+                released: String(new Date().getFullYear()), genres: Array.from(chosen), summary: val("cr-summary"),
+                license: val("cr-license"), ai: val("cr-ai") || "no", source: val("cr-source") || null, cover: coverUrl,
+                approved: false, uploaded_by: uid
+            };
+        };
         shrinkImage(cover, 700, 1024 * 1024).then(function (small) {
             return uploadToStorage(uid + "/" + slug + "/cover" + fileExt(small), small);
         }).then(function (coverUrl) {
             progress(1, total);
+            if (zipFile) {
+                return sbUser("POST", "titles", titleRow(coverUrl), "return=minimal").then(function () {
+                    return uploadZipChapters(zipFile, uid, slug, formPlan, function (t) { submit.textContent = t; });
+                }).catch(function (error) {
+                    error.message = error.message + " The series was created. Open My uploads and pick the same ZIP again to continue. Finished chapters are skipped.";
+                    throw error;
+                });
+            }
             return uploadPages(uid + "/" + slug + "/ch-1", pages, function (n) { progress(n + 1, total); }).then(function (urls) {
                 return sbUser("POST", "titles", {
                     id: slug, name: val("cr-title"), type: val("cr-type"), status: val("cr-status"),
@@ -2691,6 +2733,9 @@ if (creatorForm) {
         }).then(function () {
             showToast("Sent! We will check it before it goes live.");
             creatorForm.reset();
+            zipReady = false;
+            formPlan = [];
+            document.getElementById("cr-zip-note").textContent = "";
             chosen.clear();
             genreBox.querySelectorAll(".rep-reason").forEach(function (chip) { chip.classList.remove("active"); chip.setAttribute("aria-pressed", "false"); });
             submit.textContent = "Submit for approval";
@@ -2969,6 +3014,32 @@ function planZip(entries, existing) {
     return plan.sort(function (a, b) { return a.number - b.number; });
 }
 
+/* Uploads the planned chapters of a ZIP one after another. Resolves with how many were done. */
+function uploadZipChapters(zf, uid, titleId, todo, setMsg) {
+    let done = 0;
+    let chain = Promise.resolve();
+    todo.forEach(function (c) {
+        chain = chain.then(function () {
+            const label = "Chapter " + c.number + " (" + (done + 1) + " of " + todo.length + ")";
+            setMsg(label + ": opening...");
+            return Promise.all(c.files.map(function (e) {
+                return readZipEntry(zf, e).then(function (blob) {
+                    const ext = e.name.split(".").pop().toLowerCase();
+                    return new File([blob], e.name.split("/").pop(), { type: ZIP_TYPES[ext] });
+                });
+            })).then(function (files) {
+                return countPieces(files).then(function (n) {
+                    if (n > 80) { throw new Error("Chapter " + c.number + " has " + n + " pages. At most 80."); }
+                    return uploadPages(uid + "/" + titleId + "/ch-" + c.number, files, function (k) { setMsg(label + ": page " + k + "..."); });
+                });
+            }).then(function (urls) {
+                return sbUser("POST", "chapters", { title_id: titleId, number: c.number, title: chapterTitle(c.number, c.name), pages: urls }, "return=minimal");
+            }).then(function () { done++; });
+        });
+    });
+    return chain.then(function () { return done; }, function (error) { error.done = done; throw error; });
+}
+
 /* Shows an item's genres as small tags with an Edit genres card (tick boxes). Saves to the series. */
 function genreEditor(t) {
     const wrap = makeEl("div", "");
@@ -3222,32 +3293,11 @@ function loadMyUploads() {
                 const todo = zipPlan.filter(function (c) { return !c.skip; });
                 zipGo.disabled = true;
                 zipPicker.disabled = true;
-                let done = 0;
-                let chain = Promise.resolve();
-                todo.forEach(function (c) {
-                    chain = chain.then(function () {
-                        const label = "Chapter " + c.number + " (" + (done + 1) + " of " + todo.length + ")";
-                        zipMsg.textContent = label + ": opening...";
-                        return Promise.all(c.files.map(function (e) {
-                            return readZipEntry(zf, e).then(function (blob) {
-                                const ext = e.name.split(".").pop().toLowerCase();
-                                return new File([blob], e.name.split("/").pop(), { type: ZIP_TYPES[ext] });
-                            });
-                        })).then(function (files) {
-                            return countPieces(files).then(function (n) {
-                                if (n > 80) { throw new Error("Chapter " + c.number + " has " + n + " pages. At most 80."); }
-                                return uploadPages(session.user.id + "/" + row.id + "/ch-" + c.number, files, function (k) { zipMsg.textContent = label + ": page " + k + "..."; });
-                            });
-                        }).then(function (urls) {
-                            return sbUser("POST", "chapters", { title_id: row.id, number: c.number, title: chapterTitle(c.number, c.name), pages: urls }, "return=minimal");
-                        }).then(function () { done++; });
-                    });
-                });
-                chain.then(function () {
+                uploadZipChapters(zf, session.user.id, row.id, todo, function (t) { zipMsg.textContent = t; }).then(function (done) {
                     showToast(done + " chapters sent for approval.");
                     loadMyUploads();
                 }).catch(function (error) {
-                    zipMsg.textContent = done + " chapters done. Stopped: " + error.message + " Pick the ZIP again to continue. Finished chapters are skipped.";
+                    zipMsg.textContent = (error.done || 0) + " chapters done. Stopped: " + error.message + " Pick the ZIP again to continue. Finished chapters are skipped.";
                     showToast("Stopped: " + error.message);
                     zipGo.disabled = false;
                     zipPicker.disabled = false;
