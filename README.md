@@ -71,4 +71,4 @@ Your library, settings and reading position are saved in your own browser (`loca
 
 ## License
 
-Copyright (c) 2026 Ansh Agrawal. All rights reserved. You may not copy, reuse or redistribute this site or its code without written permission. See the `LICENSE` file. Comics added by creators keep their own licenses.
+Copyright (c) 2026 Ray. All rights reserved. You may not copy, reuse or redistribute this site or its code without written permission. See the `LICENSE` file. Comics added by creators keep their own licenses.
