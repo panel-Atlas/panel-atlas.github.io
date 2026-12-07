@@ -2648,6 +2648,7 @@ if (creatorForm) {
         else if (badFiles(pages, MAX_PAGE_BYTES).length) { list.push("Every page must be WebP, JPG or PNG, up to 10 MB."); }
         if (!document.getElementById("cr-rights").checked) { list.push("Confirm that you own this work or have permission."); }
         problems.textContent = "";
+        if (uploadError) { list.unshift(uploadError); }
         list.forEach(function (text) {
             const line = document.createElement("li");
             line.textContent = text;
@@ -2660,6 +2661,7 @@ if (creatorForm) {
 
     let zipReady = false;
     let formPlan = [];
+    let uploadError = "";
     document.getElementById("cr-zip").addEventListener("change", function () {
         const zf = this.files[0];
         zipReady = false;
@@ -2695,6 +2697,7 @@ if (creatorForm) {
         const cover = document.getElementById("cr-cover").files[0];
         const pages = sortedFiles(document.getElementById("cr-pages").files);
         const zipFile = document.getElementById("cr-zip").files[0];
+        uploadError = "";
         submit.disabled = true;
         const progress = function (done, total) { submit.textContent = "Uploading " + done + " of " + total + "..."; };
         const total = (pieceTotal === null ? pages.length : pieceTotal) + 1;
@@ -2745,10 +2748,8 @@ if (creatorForm) {
             loadMyUploads();
         }).catch(function (error) {
             submit.textContent = "Submit for approval";
-            problems.textContent = "";
-            const line = document.createElement("li");
-            line.textContent = "Upload failed: " + error.message;
-            problems.appendChild(line);
+            uploadError = "Upload failed: " + error.message;
+            showToast("Upload failed. Read the red message under the button.");
             check();
         });
     });
