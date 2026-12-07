@@ -4203,6 +4203,7 @@ if (document.getElementById("admin-root")) {
                         if (!window.confirm("Approve all " + pending.length + " waiting series and their chapters?")) { return; }
                         sbUser("PATCH", "chapters?title_id=in." + encodeURIComponent(idList(pending)), { approved: true })
                             .then(function () { return sbUser("PATCH", "titles?id=in." + encodeURIComponent(idList(pending)), { approved: true, updated: new Date().toISOString().slice(0, 10) }); })
+                            .then(function () { return Promise.all(pending.map(function (t) { return tellCreator(t.uploaded_by, "Your series \"" + t.name + "\" was approved and is now live."); })); })
                             .then(load).catch(function (e) { showToast(e.message); });
                     }));
                 }
@@ -4213,7 +4214,9 @@ if (document.getElementById("admin-root")) {
                 if (waitingCount > 1) {
                     reviewPanel.appendChild(smallBtn("Approve all " + waitingCount + " chapters", function () {
                         if (!window.confirm("Approve all " + waitingCount + " waiting chapters?")) { return; }
-                        sbUser("PATCH", "chapters?approved=eq.false&title_id=in." + encodeURIComponent(idList(chapterOnly)), { approved: true }).then(load).catch(function (e) { showToast(e.message); });
+                        sbUser("PATCH", "chapters?approved=eq.false&title_id=in." + encodeURIComponent(idList(chapterOnly)), { approved: true })
+                            .then(function () { return Promise.all(chapterOnly.map(function (t) { return tellCreator(t.uploaded_by, "New chapters of \"" + t.name + "\" were approved and are now live."); })); })
+                            .then(load).catch(function (e) { showToast(e.message); });
                     }));
                 }
                 chapterOnly.forEach(function (t) { reviewPanel.appendChild(seriesCard(t, true)); });
@@ -4259,6 +4262,7 @@ if (document.getElementById("admin-root")) {
                                 sbUser("PATCH", "chapters?id=eq." + ch.chapter_id, { pages: ch.pages }, "return=minimal")
                                     .then(function () { return deleteStoredFiles(c.pages || []); })
                                     .then(function () { return sbUser("DELETE", "chapter_changes?chapter_id=eq." + ch.chapter_id); })
+                                    .then(function () { return tellCreator(ch.user_id, "Your new pages for \"" + label + "\" were approved and replaced the old pages."); })
                                     .then(load).catch(function (e) { showToast(e.message); });
                             }));
                             where.appendChild(smallBtn("Reject change", function () {
@@ -4299,11 +4303,12 @@ if (document.getElementById("admin-root")) {
             return reason && reason.trim() ? reason.trim().slice(0, 300) : null;
         }
         function tellCreator(userId, text) {
-            if (!userId) { return Promise.resolve(); }
+            const me = currentSession();
+            if (!userId || (me && me.user && me.user.id === userId)) { return Promise.resolve(); }
             return sbUser("POST", "notices", { user_id: userId, body: text }, "return=minimal").catch(function () { showToast("Could not send the reason to the creator. Did you run notices.sql?"); });
         }
         function addChapterButtons(where, c, t) {
-            where.appendChild(smallBtn("Approve", function () { sbUser("PATCH", "chapters?id=eq." + c.id, { approved: true }).then(load).catch(function (e) { showToast(e.message); }); }));
+            where.appendChild(smallBtn("Approve", function () { sbUser("PATCH", "chapters?id=eq." + c.id, { approved: true }).then(function () { return tellCreator(t.uploaded_by, "Your chapter \"" + c.title + "\" of " + t.name + " was approved and is now live."); }).then(load).catch(function (e) { showToast(e.message); }); }));
             where.appendChild(smallBtn("Reject", function () {
                 const reason = askReason(c.title);
                 if (!reason) { showToast("Rejecting needs a reason."); return; }
@@ -4316,6 +4321,7 @@ if (document.getElementById("admin-root")) {
             where.appendChild(smallBtn("Approve series", function () {
                 sbUser("PATCH", "titles?id=eq." + t.id, { approved: true, updated: new Date().toISOString().slice(0, 10) })
                     .then(function () { return sbUser("PATCH", "chapters?title_id=eq." + t.id, { approved: true }); })
+                    .then(function () { return tellCreator(t.uploaded_by, "Your series \"" + t.name + "\" was approved and is now live."); })
                     .then(load).catch(function (e) { showToast(e.message); });
             }));
             where.appendChild(smallBtn("Reject and delete", function () {
