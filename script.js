@@ -4332,27 +4332,31 @@ if (document.getElementById("admin-root")) {
 
         function seriesCard(t, chaptersOnly) {
             const card = makeEl("div", "pf-box");
-            card.appendChild(makeEl("p", "", t.name));
-            card.firstChild.style.fontWeight = "700";
-            card.appendChild(makeEl("p", "note", "Uploaded by " + (t.author || "?") + " · artist " + (t.artist || "?") + " · licence: " + (t.license || "?") + " · AI: " + (t.ai || "?") + " · " + t.id));
+            const head = makeEl("div", "adm-head");
+            if (t.cover) {
+                const img = document.createElement("img");
+                img.src = t.cover;
+                img.alt = "Cover";
+                head.appendChild(img);
+            }
+            const text = makeEl("div", "adm-head-text");
+            const nameLine = makeEl("p", "", t.name);
+            nameLine.style.fontWeight = "700";
+            text.appendChild(nameLine);
+            text.appendChild(makeEl("p", "note", "Uploaded by " + (t.author || "?") + " · artist " + (t.artist || "?") + " · licence: " + (t.license || "?") + " · AI: " + (t.ai || "?") + " · " + t.id));
             if (t.source && !/^https?:\/\//i.test(t.source)) {
-                card.appendChild(makeEl("p", "note", "Source (not a web link, not clickable): " + t.source));
+                text.appendChild(makeEl("p", "note", "Source (not a web link, not clickable): " + t.source));
             } else if (t.source) {
                 const link = makeEl("a", "", "Source: " + t.source);
                 link.href = t.source;
                 link.target = "_blank";
                 link.rel = "noopener noreferrer";
-                card.appendChild(link);
+                text.appendChild(link);
             }
-            card.appendChild(makeEl("p", "note", t.summary || ""));
+            text.appendChild(makeEl("p", "note", t.summary || ""));
+            head.appendChild(text);
+            card.appendChild(head);
             if (!chaptersOnly) { card.appendChild(genreEditor(t)); }
-            if (t.cover && !chaptersOnly) {
-                const img = document.createElement("img");
-                img.src = t.cover;
-                img.alt = "Cover";
-                img.style.maxWidth = "140px";
-                card.appendChild(img);
-            }
             t.chapters.filter(function (c) { return chaptersOnly ? !c.approved : true; }).sort(function (a, b) { return a.number - b.number; }).forEach(function (c) {
                 const line = makeEl("div", "rv-actions");
                 line.appendChild(makeEl("span", "", c.title + " · " + (c.pages || []).length + " pages" + (c.approved ? "" : " (waiting)")));
