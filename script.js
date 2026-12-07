@@ -1145,7 +1145,10 @@ if (document.querySelector(".reader-content") && ACTIVE_TITLE && ACTIVE_CHAPTER)
 
 /* ---------- Reader page: width and remembering where you stopped ---------- */
 const readerContent = document.querySelector(".reader-content");
-if (readerContent) {
+if (readerContent && !(ACTIVE_TITLE && ACTIVE_CHAPTER)) {
+    readerContent.appendChild(makeEl("p", "note", "This chapter could not be found. It may have been removed, or the site could not reach the server. Go back to the home page and try again."));
+}
+if (readerContent && ACTIVE_TITLE && ACTIVE_CHAPTER) {
     const chapterKey = ACTIVE_TITLE.id + "-ch" + ACTIVE_CHAPTER.number;
 
     window.applyReaderWidth = function () {
@@ -1946,7 +1949,7 @@ if (headerBar) {
 
 /* ---------- Reader page: bottom bar and sliding panel ---------- */
 const readerBar = document.getElementById("reader-bar");
-if (readerBar) {
+if (readerBar && ACTIVE_TITLE && ACTIVE_CHAPTER) {
     const readerPanel = document.getElementById("reader-panel");
     const readerOverlay = document.getElementById("reader-overlay");
     const readerTabs = Array.from(readerBar.querySelectorAll("button[data-tab]"));
@@ -2115,7 +2118,7 @@ if (readerBar) {
 }
 
 /* ---------- Reader page: Display and Settings tabs, Single page or Infinite scrolling ---------- */
-if (document.getElementById("reader-bar") && readerContent) {
+if (document.getElementById("reader-bar") && readerContent && ACTIVE_TITLE && ACTIVE_CHAPTER) {
     const panelBox = document.getElementById("reader-panel");
     const pageImages = Array.from(readerContent.querySelectorAll(".reader-img"));
     let pageIndex = 0;
@@ -2266,7 +2269,7 @@ if (document.getElementById("reader-bar") && readerContent) {
 }
 
 /* ---------- Reader page: More tab (Report, Share link, Back to top, Novel page) ---------- */
-if (document.getElementById("reader-bar")) {
+if (document.getElementById("reader-bar") && ACTIVE_TITLE && ACTIVE_CHAPTER) {
     const moreGrid = document.getElementById("more-grid");
     const reportForm = document.getElementById("report-form");
     const reportDone = document.getElementById("report-done");
