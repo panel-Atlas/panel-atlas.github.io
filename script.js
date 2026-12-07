@@ -2939,6 +2939,19 @@ function planZip(entries, existing) {
         const m = folder.match(/^\s*(?:chapter|episode|ep|ch|c)?[\s._-]*(\d+)[\s._:)-]*(.*)$/i);
         return { folder: folder, number: m ? Number(m[1]) : 0, name: m ? m[2].replace(/[_]+/g, " ").trim() : folder.replace(/[_]+/g, " ").trim(), files: groups[folder].sort(function (a, b) { return a.name.localeCompare(b.name, undefined, { numeric: true }); }) };
     });
+    /* A folder with more than 60 pictures is split into parts of about 40 pages (a chapter can have 80 pages at most) */
+    const split = [];
+    plan.forEach(function (c) {
+        if (c.files.length <= 60) { split.push(c); return; }
+        const parts = Math.ceil(c.files.length / 40);
+        const size = Math.ceil(c.files.length / parts);
+        const label = c.name || c.folder || "Chapter";
+        for (let k = 0; k < parts; k++) {
+            split.push({ folder: c.folder, number: 0, name: label + " part " + (k + 1), files: c.files.slice(k * size, (k + 1) * size) });
+        }
+    });
+    plan.length = 0;
+    split.forEach(function (c) { plan.push(c); });
     const seen = {};
     plan.forEach(function (c) {
         if (c.number && !seen[c.number]) { seen[c.number] = true; } else { c.number = 0; }
