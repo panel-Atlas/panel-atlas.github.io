@@ -2427,6 +2427,7 @@ if (document.getElementById("details-report-btn") && ACTIVE_TITLE) {
     fill("name", item.name);
     fill("status", item.status);
     fill("count", String(item.chapters.length));
+    fill("views", String(item.views || 0));
     fill("summary", item.summary);
     ["type", "status", "author", "artist", "released", "language"].forEach(function (key) { fill("i-" + key, item[key]); });
     fill("i-count", String(item.chapters.length));
