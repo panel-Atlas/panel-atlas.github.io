@@ -1399,8 +1399,20 @@ function getStats() {
     return {
         seconds: Number(saved.seconds) > 0 ? Number(saved.seconds) : 0,
         read: Array.isArray(saved.read) ? saved.read : [],
-        days: saved.days && typeof saved.days === "object" ? saved.days : {}
+        days: saved.days && typeof saved.days === "object" ? saved.days : {},
+        pg: saved.pg && typeof saved.pg === "object" ? saved.pg : {},
+        dp: saved.dp && typeof saved.dp === "object" ? saved.dp : {}
     };
+}
+/* Every 10 pages read count as 1 chapter. A chapter read before page counting existed counts as 10 pages. */
+function pagesRead(stats) {
+    let total = 0;
+    Object.keys(stats.pg).forEach(function (key) { total += Number(stats.pg[key]) || 0; });
+    stats.read.forEach(function (key) { if (!(key in stats.pg)) { total += 10; } });
+    return total;
+}
+function chaptersCounted(stats) {
+    return Math.floor(pagesRead(stats) / 10);
 }
 
 /* Levels. Level 0 is a guest (not signed in). Signing in starts you at level 1. */
@@ -1414,7 +1426,9 @@ function levelFloors() {
 function readingXp(stats) {
     let xp = 0;
     Object.keys(stats.days).forEach(function (day) {
-        if (Array.isArray(stats.days[day]) && stats.days[day].length >= 10) { xp += 10; }
+        const oldCount = Array.isArray(stats.days[day]) ? stats.days[day].length : 0;
+        const pages = Number(stats.dp[day]) || 0;
+        if (Math.max(oldCount * 10, pages) >= 100) { xp += 10; }
     });
     return xp;
 }
@@ -1506,6 +1520,7 @@ if (document.getElementById("reader-bar") && typeof ACTIVE_TITLE !== "undefined"
         if (changed) { saveData("mp_stats", stats); }
     }
     function markCurrent() {
+        trackPages();
         const label = document.querySelector(".chapter-nav span");
         const number = label ? label.textContent.replace(/\D/g, "") : ACTIVE_CHAPTER.number;
         markRead(ACTIVE_TITLE.id + "-ch" + number);
@@ -1516,6 +1531,36 @@ if (document.getElementById("reader-bar") && typeof ACTIVE_TITLE !== "undefined"
             if (entries[0].isIntersecting) { markCurrent(); }
         }).observe(endBox);
     }
+    /* Count pages quietly: a page counts once its top has been on screen */
+    function trackPages() {
+        const bottom = window.scrollY + window.innerHeight;
+        const seen = {};
+        readerContent.querySelectorAll(".reader-img").forEach(function (img) {
+            const block = img.closest(".next-chapter");
+            const num = block ? block.dataset.num : ACTIVE_CHAPTER.number;
+            if (!num || !img.complete || !img.naturalHeight) { return; }
+            if (img.getBoundingClientRect().top + window.scrollY < bottom) { seen[num] = (seen[num] || 0) + 1; }
+        });
+        const stats = getStats();
+        const today = new Date().toISOString().slice(0, 10);
+        let changed = false;
+        Object.keys(seen).forEach(function (num) {
+            const key = ACTIVE_TITLE.id + "-ch" + num;
+            const before = Number(stats.pg[key]) || 0;
+            if (seen[num] > before) {
+                stats.dp[today] = (Number(stats.dp[today]) || 0) + (seen[num] - before);
+                stats.pg[key] = seen[num];
+                changed = true;
+            }
+        });
+        if (changed) { saveData("mp_stats", stats); }
+    }
+    let pageTimer = null;
+    window.addEventListener("scroll", function () {
+        clearTimeout(pageTimer);
+        pageTimer = setTimeout(trackPages, 400);
+    }, { passive: true });
+    window.addEventListener("load", function () { setTimeout(trackPages, 800); });
     /* Also count a chapter once you have scrolled past about 80% of it */
     let counted = false;
     window.addEventListener("scroll", function () {
@@ -1746,7 +1791,7 @@ if (profileForm) {
     const floors = levelFloors();
     const hours = stats.seconds / 3600;
     document.getElementById("pf-hours").textContent = hours < 10 ? hours.toFixed(1) : String(Math.round(hours));
-    document.getElementById("pf-chapters").textContent = String(stats.read.length);
+    document.getElementById("pf-chapters").textContent = String(chaptersCounted(stats));
     document.getElementById("pf-name-icon").innerHTML = levelIcon(level);
     document.getElementById("pf-badge").textContent = level === 0 ? "Guest" : "Level " + level;
     const fill = document.getElementById("pf-bar-fill");
@@ -1781,7 +1826,7 @@ if (profileForm) {
     }
 
     const badgeBox = document.getElementById("pf-badges");
-    [["First chapter", stats.read.length >= 1], ["10 chapters", stats.read.length >= 10], ["1 hour reader", stats.seconds >= 3600], ["Collector", getLibrary().length >= 3]].forEach(function (b) {
+    [["First chapter", chaptersCounted(stats) >= 1], ["10 chapters", chaptersCounted(stats) >= 10], ["1 hour reader", stats.seconds >= 3600], ["Collector", getLibrary().length >= 3]].forEach(function (b) {
         const chip = document.createElement("span");
         chip.className = "pf-chip" + (b[1] ? " on" : "");
         chip.textContent = b[0];
@@ -2474,6 +2519,7 @@ if (document.getElementById("reader-bar") && readerContent && ACTIVE_TITLE && AC
         loadedIndex += 1;
         const block = document.createElement("div");
         block.className = "next-chapter";
+        block.dataset.num = String(next.number);
         const heading = document.createElement("div");
         heading.className = "chapter-divider";
         heading.textContent = next.title;
@@ -3901,7 +3947,7 @@ function pushLevels() {
         const level = levelNow(xp);
         const clevel = isAuthor() && creatorTagShown() ? levelFor(authorXp()) : 0;
         const seconds = Math.floor((stats.seconds || 0) / 600) * 600;
-        const chapters = stats.read.length;
+        const chapters = chaptersCounted(stats);
         const stamp = session.user.id + ":" + level + ":" + clevel + ":" + seconds + ":" + chapters + ":" + xp;
         if (localStorage.getItem("mp_levels_pushed") === stamp) { return; }
         const path = "profiles?id=eq." + session.user.id;
@@ -3941,8 +3987,16 @@ function mergeAccountData(server, local) {
     const read = (ss.read || []).slice();
     (sl.read || []).forEach(function (key) { if (read.indexOf(key) === -1) { read.push(key); } });
     const days = Object.assign({}, ss.days || {});
-    Object.keys(sl.days || {}).forEach(function (day) { days[day] = Math.max(days[day] || 0, sl.days[day] || 0); });
-    out.mp_stats = { seconds: Math.max(ss.seconds || 0, sl.seconds || 0), read: read, days: days };
+    Object.keys(sl.days || {}).forEach(function (day) {
+        const a = Array.isArray(days[day]) ? days[day] : [];
+        const b = Array.isArray(sl.days[day]) ? sl.days[day] : [];
+        days[day] = a.concat(b.filter(function (k) { return a.indexOf(k) === -1; }));
+    });
+    const pg = Object.assign({}, ss.pg || {});
+    Object.keys(sl.pg || {}).forEach(function (k) { pg[k] = Math.max(Number(pg[k]) || 0, Number(sl.pg[k]) || 0); });
+    const dp = Object.assign({}, ss.dp || {});
+    Object.keys(sl.dp || {}).forEach(function (d) { dp[d] = Math.max(Number(dp[d]) || 0, Number(sl.dp[d]) || 0); });
+    out.mp_stats = { seconds: Math.max(ss.seconds || 0, sl.seconds || 0), read: read, days: days, pg: pg, dp: dp };
     out.mp_progress = Object.assign({}, server.mp_progress || {}, local.mp_progress || {});
     out.mp_lib_meta = Object.assign({}, server.mp_lib_meta || {}, local.mp_lib_meta || {});
     const folders = (server.mp_folders || []).slice();
