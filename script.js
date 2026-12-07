@@ -1162,7 +1162,9 @@ if (readerContent && ACTIVE_TITLE && ACTIVE_CHAPTER) {
     if (getSettings().remember) {
         window.addEventListener("load", function () {
             const saved = loadData("mp_progress", {})[chapterKey];
-            if (saved > 0 && getSettings().readerType === "infinite") {
+            /* A saved spot near the very end means the chapter was finished: start from the top */
+            const room = document.documentElement.scrollHeight - window.innerHeight;
+            if (saved > 0 && getSettings().readerType === "infinite" && saved < room * 0.9) {
                 window.scrollTo(0, saved);
             }
         });
@@ -1176,10 +1178,13 @@ if (readerContent && ACTIVE_TITLE && ACTIVE_CHAPTER) {
         clearTimeout(timer);
         timer = setTimeout(function () {
             const progress = loadData("mp_progress", {});
-            if (window.scrollY > 50) {
+            /* Only the chapter this page opened with is saved. Once you scroll into the next chapter, this one counts as finished. */
+            const nextBlock = readerContent.querySelector(".next-chapter");
+            const limit = nextBlock ? nextBlock.getBoundingClientRect().top + window.scrollY : Infinity;
+            if (window.scrollY > 50 && window.scrollY < limit - window.innerHeight) {
                 progress[chapterKey] = Math.round(window.scrollY);
             } else {
-                delete progress[chapterKey];
+                progress[chapterKey] = 0;
             }
             saveData("mp_progress", progress);
         }, 250);
