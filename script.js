@@ -1617,8 +1617,8 @@ function renderReviewProfile(box, uid, mine) {
         const replies = rows.reduce(function (n, r) { return n + (r.review_replies || []).length; }, 0);
         const withText = rows.filter(function (r) { return r.body && r.body.trim(); }).length;
 
-        const card = makeEl("div", "rp-card");
-        card.appendChild(makeEl("div", "rp-card-head", "\u2605  Review Stats"));
+        const card = makeEl("div", "rp-stats-card");
+        card.appendChild(makeEl("div", "rp-stats-head", "\u2605  Review Stats"));
         const grid = makeEl("div", "rp-grid");
         [[String(total), "REVIEWS"], ["\u2605 " + (sum / total).toFixed(2), "AVG RATING"], [String(likes), "LIKES RECEIVED"], [String(replies), "REPLIES RECEIVED"]].forEach(function (pair) {
             const cell = makeEl("div", "rp-cell");

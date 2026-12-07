@@ -2986,8 +2986,8 @@ a.cover-link{color:inherit;text-decoration:none;display:contents}
 .adm-gchip[aria-pressed="true"]{font-weight:700}
 
 /* Review profile (stats card, filters, review cards) */
-.rp-card{display:block;padding:0;gap:0;align-items:stretch;border:1px solid rgba(128,128,128,.4);border-radius:12px;overflow:hidden;margin:8px 0 12px}
-.rp-card-head{padding:12px 14px;font-weight:700;background:rgba(128,128,128,.12);border-bottom:1px solid rgba(128,128,128,.3)}
+.rp-stats-card{display:block;padding:0;gap:0;align-items:stretch;border:1px solid rgba(128,128,128,.4);border-radius:12px;overflow:hidden;margin:8px 0 12px}
+.rp-stats-head{padding:12px 14px;font-weight:700;background:rgba(128,128,128,.12);border-bottom:1px solid rgba(128,128,128,.3)}
 .rp-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:14px}
 .rp-cell{border:1px solid rgba(128,128,128,.4);border-radius:10px;padding:10px 6px;text-align:center;display:flex;flex-direction:column;gap:2px}
 .rp-cell b{font-size:1.4rem}

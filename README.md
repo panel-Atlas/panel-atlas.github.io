@@ -6,67 +6,41 @@ A mobile-friendly website for browsing and reading Manga, Manhwa, Manhua and Com
 
 ## Features
 
-- **Browse and filter:** search by name, order by Addition Date or Update Date, and filter by status, number of chapters, minimum rating, minimum review count and genre. Each genre can be included or excluded, and included genres can match All (And) or Any (Or). Filters are applied when you press Apply Filters, and the active ones show as chips you can remove.
-- **Genre shortcuts:** the genre buttons on the Home and Genres pages open the Filter page with that genre already selected.
-- **Details page:** cover, status, chapters, genres, description and a chapter list, with a Back button.
-- **Reader:** pages are read by scrolling. The site remembers where you stopped, and the Details page then shows "Continue Reading".
-- **Library:** save a title with "Add to Library" and see it on the Library page. Remove a title from the Library page, or clear everything from Settings.
-- **Profile:** the person icon in the header opens a small menu with Profile and Settings. The Profile page saves a display name and a short bio in your browser (no login yet). The bell icon opens a small Notifications box with a link to the Notifications page (it says "No new notifications" until the site has some to show).
-- **Settings:** theme (Grey, Dark, Light or Follow my device), reader width and "remember where I stopped reading".
-- **Navigation:** a sidebar menu that closes with its Close button, by tapping outside it, by pressing Escape or by swiping left.
-- **Extra pages:** Genres, About, Contact and Privacy Policy.
+- **Browse and filter:** search by name, order by Addition Date or Update Date, and filter by status, length (one-shot, short, long), AI label, chapters, rating, review count and genre. Genres can be included or excluded.
+- **Details page:** cover, status, length, AI label, genres, description, ratings, reviews and a chapter list.
+- **Reader:** read by scrolling. Chapters load one after another (infinite scroll). The site remembers where you stopped.
+- **Accounts:** sign up and log in. Your library, reading position, history and reading stats are saved to your account and follow you between devices.
+- **Reviews and ratings:** 1 to 5 stars, comments, likes and replies, with level, creator and DEV badges beside the name.
+- **Profiles:** a reading profile with level, XP, badges and a review profile (stats, star breakdown, filters). Other people can open it from a name. Email is never shown.
+- **Levels:** reader level from reading time and pages read (every 10 pages count as 1 chapter, each page once per chapter). Creator level from uploads.
+- **Creators:** upload series and chapters, bulk upload by ZIP, edit genres and status, and replace chapter pages (needs admin approval). Reasons for rejections are sent as notifications.
+- **Admin:** tabs for Review, Series, Reports and Stats. Approve or reject series and chapters, approve changed chapters, edit genres, handle reports and see site numbers.
+- **Library, Settings, Notifications, Genres, About, Contact, Privacy and FAQ pages.**
 
 ## Pages
 
-| Page | File |
-| --- | --- |
-| Home | `index.html` |
-| Browse and filter | `filter.html` |
-| Details | `details.html` |
-| Reader | `reader.html` |
-| Library | `library.html` |
-| Genres | `genres.html` |
-| Profile | `profile.html` |
-| Notifications (News) | `notifications.html` |
-| FAQ | `faq.html` |
-| Page not found (404) | `404.html` |
-| Settings | `settings.html` |
-| About | `about.html` |
-| Contact | `contact.html` |
-| Privacy Policy | `privacy.html` |
+`index.html`, `filter.html`, `details.html`, `reader.html`, `library.html`, `genres.html`, `profile.html`, `user.html` (public profile), `notifications.html`, `settings.html`, `faq.html`, `about.html`, `contact.html`, `privacy.html`, `404.html`, plus the admin page.
 
-## Run it
+## How it works
 
-Open `index.html` in a web browser.
+The site is plain HTML, CSS and JavaScript on GitHub Pages. Data and logins use Supabase (database, login and image storage). Only the public key is in the code. Row-level security rules in the database decide who can read or change what. The setup SQL files are in `supabase/`; they are run once, in order, in the Supabase SQL editor.
 
-To run it from a local web server instead, run this in the project folder and open http://localhost:8000:
-
-```bash
-python3 -m http.server 8000
-```
-
-It can also be hosted on any static host, for example GitHub Pages.
-
-## How saving works
-
-Your library, settings and reading position are saved in your own browser (`localStorage`). They are not sent anywhere, and clearing your browser data removes them. If the browser blocks storage, the site still works but cannot remember anything.
+Settings and some reading data are also kept in the browser (`localStorage`). Clearing browser data removes the local copy, not the account copy.
 
 ## Files
 
-- `style.css`: all the styles for every page.
-- `theme.js`: applies the saved theme before the page is drawn.
-- `script.js`: the sidebar, search and filters, library, settings, reader memory and header buttons.
-- `titles.js`: one data file with every title and its chapters.
-- `titles/<id>/`: cover and chapter page images (WebP) for each title.
-- `Dark.jpg`: sample image used while the site is being built.
+- `style.css`: all styles.
+- `script.js`: all site logic.
+- `boot.js`, `supabase.js`, `theme.js`: startup, database connection and theme.
+- `titles.js`: backup data used if the server cannot be reached.
+- `supabase/`: SQL setup files.
 - `screenshots/`: the preview image above.
 
 ## Not finished yet
 
-- Only one title (Blue Will) has a real Details page and chapter. The other titles are placeholders.
-- Ratings, review counts and dates on the sample titles are made-up numbers used to test the filters.
-- The Contact form is not connected, so messages cannot be sent.
-- Notifications and Profile show a "coming soon" message.
+- No email confirmation or password reset until a domain and email service are set up.
+- Google sign-in and ads are planned for later.
+- The Contact form is not connected.
 - The Privacy Policy is a draft.
 
 ## License
