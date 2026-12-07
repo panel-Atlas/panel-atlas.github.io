@@ -68,6 +68,31 @@ SIDEBAR_LINKS.forEach(function (item) {
     sidebar.appendChild(link);
 });
 
+/* Admin link in the menu: shown only to the site owner (the page itself checks again) */
+window.addEventListener("load", function () {
+    function addAdminLink() {
+        if (sidebar.querySelector(".sidebar-admin")) { return; }
+        const link = document.createElement("a");
+        link.className = "sidebar-link sidebar-admin";
+        link.href = "admin.html";
+        link.innerHTML = SIDEBAR_ICON('<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>') + "<span>Admin</span>";
+        const anchor = sidebar.querySelector(".sidebar-theme");
+        sidebar.insertBefore(link, anchor);
+    }
+    try {
+        if (localStorage.getItem("mp_is_admin") === "1") { addAdminLink(); }
+    } catch (error) { /* no storage: skip */ }
+    if (typeof isSignedIn === "function" && isSignedIn()) {
+        sbUser("GET", "admins?select=user_id").then(function (rows) {
+            const yes = !!(rows && rows.length);
+            try { localStorage.setItem("mp_is_admin", yes ? "1" : "0"); } catch (error) { /* ignore */ }
+            if (yes) { addAdminLink(); }
+        }).catch(function () {});
+    } else {
+        try { localStorage.setItem("mp_is_admin", "0"); } catch (error) { /* ignore */ }
+    }
+});
+
 /* Light | Dark choice inside the menu */
 const menuThemeRow = document.createElement("div");
 menuThemeRow.className = "sidebar-theme";
@@ -4451,9 +4476,11 @@ if (document.getElementById("admin-root")) {
             if (!userId || (me && me.user && me.user.id === userId)) { return Promise.resolve(); }
             return sbUser("POST", "notices", { user_id: userId, body: text }, "return=minimal").catch(function () { showToast("Could not send the reason to the creator. Did you run notices.sql?"); });
         }
+        function okBtn(text, fn) { const b = smallBtn(text, fn); b.classList.add("adm-ok"); return b; }
+        function badBtn(text, fn) { const b = smallBtn(text, fn); b.classList.add("adm-bad"); return b; }
         function addChapterButtons(where, c, t) {
-            where.appendChild(smallBtn("Approve", function () { sbUser("PATCH", "chapters?id=eq." + c.id, { approved: true }).then(function () { return tellCreator(t.uploaded_by, "Your chapter \"" + c.title + "\" of " + t.name + " was approved and is now live."); }).then(load).catch(function (e) { showToast(e.message); }); }));
-            where.appendChild(smallBtn("Reject", function () {
+            where.appendChild(okBtn("Approve", function () { sbUser("PATCH", "chapters?id=eq." + c.id, { approved: true }).then(function () { return tellCreator(t.uploaded_by, "Your chapter \"" + c.title + "\" of " + t.name + " was approved and is now live."); }).then(load).catch(function (e) { showToast(e.message); }); }));
+            where.appendChild(badBtn("Reject", function () {
                 const reason = askReason(c.title);
                 if (!reason) { showToast("Rejecting needs a reason."); return; }
                 tellCreator(t.uploaded_by, "Your chapter \"" + c.title + "\" of " + t.name + " was not accepted. Reason: " + reason)
@@ -4462,13 +4489,13 @@ if (document.getElementById("admin-root")) {
             }));
         }
         function addSeriesButtons(where, t) {
-            where.appendChild(smallBtn("Approve series", function () {
+            where.appendChild(okBtn("Approve series", function () {
                 sbUser("PATCH", "titles?id=eq." + t.id, { approved: true, updated: new Date().toISOString().slice(0, 10) })
                     .then(function () { return sbUser("PATCH", "chapters?title_id=eq." + t.id, { approved: true }); })
                     .then(function () { return tellCreator(t.uploaded_by, "Your series \"" + t.name + "\" was approved and is now live."); })
                     .then(load).catch(function (e) { showToast(e.message); });
             }));
-            where.appendChild(smallBtn("Reject and delete", function () {
+            where.appendChild(badBtn("Reject and delete", function () {
                 const reason = askReason(t.name);
                 if (!reason) { showToast("Rejecting needs a reason."); return; }
                 const files = [t.cover];
@@ -4511,7 +4538,7 @@ if (document.getElementById("admin-root")) {
             const shown = t.chapters.filter(function (c) { return chaptersOnly ? !c.approved : true; }).sort(function (a, b) { return a.number - b.number; });
             const openers = [];
             if (shown.length > 1) {
-                const allBar = makeEl("div", "rv-actions");
+                const allBar = makeEl("div", "adm-btns");
                 let allOpen = false;
                 allBar.appendChild(smallBtn("Read all chapters", function () {
                     allOpen = !allOpen;
@@ -4521,8 +4548,10 @@ if (document.getElementById("admin-root")) {
             }
             shown.forEach(function (c) {
                 const waiting = chaptersOnly || !c.approved;
-                const line = makeEl("div", "rv-actions");
-                line.appendChild(makeEl("span", "", c.title + " · " + (c.pages || []).length + " pages" + (c.approved ? "" : " (waiting)")));
+                const line = makeEl("div", "adm-ch");
+                line.appendChild(makeEl("p", "adm-ch-name", c.title + " · " + (c.pages || []).length + " pages" + (c.approved ? "" : " (waiting)")));
+                const btns = makeEl("div", "adm-btns");
+                line.appendChild(btns);
                 const strip = makeEl("div", "admin-strip");
                 strip.hidden = true;
                 function setOpen(open) {
@@ -4537,7 +4566,7 @@ if (document.getElementById("admin-root")) {
                     }
                     if (open && !strip.dataset.ready) {
                         strip.dataset.ready = "1";
-                        const below = makeEl("div", "rv-actions");
+                        const below = makeEl("div", "adm-btns");
                         if (waiting) { addChapterButtons(below, c, t); }
                         if (!chaptersOnly) { addSeriesButtons(below, t); }
                         strip.appendChild(below);
@@ -4545,13 +4574,13 @@ if (document.getElementById("admin-root")) {
                     strip.hidden = !open;
                 }
                 openers.push(setOpen);
-                line.appendChild(smallBtn("Read it", function () { setOpen(strip.hidden); }));
-                if (waiting) { addChapterButtons(line, c, t); }
+                btns.appendChild(smallBtn("Read it", function () { setOpen(strip.hidden); }));
+                if (waiting) { addChapterButtons(btns, c, t); }
                 card.appendChild(line);
                 card.appendChild(strip);
             });
             if (!chaptersOnly) {
-                const actions = makeEl("div", "rv-actions");
+                const actions = makeEl("div", "adm-btns adm-series-btns");
                 addSeriesButtons(actions, t);
                 card.appendChild(actions);
             }
