@@ -2735,7 +2735,9 @@ if (creatorForm) {
             creatorForm.reset();
             zipReady = false;
             formPlan = [];
+            pieceTotal = null;
             document.getElementById("cr-zip-note").textContent = "";
+            showCreatorSection("mine");
             chosen.clear();
             genreBox.querySelectorAll(".rep-reason").forEach(function (chip) { chip.classList.remove("active"); chip.setAttribute("aria-pressed", "false"); });
             submit.textContent = "Submit for approval";
@@ -2752,6 +2754,21 @@ if (creatorForm) {
     });
     check();
 }
+
+/* Creator tab: switch between My uploads and New upload */
+function showCreatorSection(name) {
+    const mine = document.getElementById("cr-sec-mine");
+    const fresh = document.getElementById("cr-sec-new");
+    if (!mine || !fresh) { return; }
+    mine.hidden = name !== "mine";
+    fresh.hidden = name !== "new";
+    document.querySelectorAll("#cr-switch .pf-switch-btn").forEach(function (b) {
+        b.classList.toggle("active", b.dataset.cr === name);
+    });
+}
+document.querySelectorAll("#cr-switch .pf-switch-btn").forEach(function (b) {
+    b.addEventListener("click", function () { showCreatorSection(b.dataset.cr); });
+});
 
 /* ---------- Creator uploads: storage helpers and "My uploads" ---------- */
 function fileExt(file) { return file.type === "image/webp" ? ".webp" : (file.type === "image/png" ? ".png" : ".jpg"); }
@@ -3128,7 +3145,7 @@ function loadMyUploads() {
                 chToggle.textContent = (chList.hidden ? "Show" : "Hide") + " chapters (" + row.chapters.length + ")";
             });
             chToggle.classList.add("cr-toggle");
-            chList.hidden = row.chapters.length > 3;
+            chList.hidden = row.chapters.length > 1;
             chToggle.textContent = (chList.hidden ? "Show" : "Hide") + " chapters (" + row.chapters.length + ")";
             card.appendChild(chToggle);
             card.appendChild(chList);
@@ -4435,13 +4452,25 @@ if (document.getElementById("admin-root")) {
             head.appendChild(text);
             card.appendChild(head);
             if (!chaptersOnly) { card.appendChild(genreEditor(t)); }
-            t.chapters.filter(function (c) { return chaptersOnly ? !c.approved : true; }).sort(function (a, b) { return a.number - b.number; }).forEach(function (c) {
+            const shown = t.chapters.filter(function (c) { return chaptersOnly ? !c.approved : true; }).sort(function (a, b) { return a.number - b.number; });
+            const openers = [];
+            if (shown.length > 1) {
+                const allBar = makeEl("div", "rv-actions");
+                let allOpen = false;
+                allBar.appendChild(smallBtn("Read all chapters", function () {
+                    allOpen = !allOpen;
+                    openers.forEach(function (o) { o(allOpen); });
+                }));
+                card.appendChild(allBar);
+            }
+            shown.forEach(function (c) {
+                const waiting = chaptersOnly || !c.approved;
                 const line = makeEl("div", "rv-actions");
                 line.appendChild(makeEl("span", "", c.title + " · " + (c.pages || []).length + " pages" + (c.approved ? "" : " (waiting)")));
                 const strip = makeEl("div", "admin-strip");
                 strip.hidden = true;
-                line.appendChild(smallBtn("Read it", function () {
-                    if (!strip.childNodes.length) {
+                function setOpen(open) {
+                    if (open && !strip.childNodes.length) {
                         (c.pages || []).forEach(function (src) {
                             const img = document.createElement("img");
                             img.loading = "lazy";
@@ -4450,15 +4479,18 @@ if (document.getElementById("admin-root")) {
                             strip.appendChild(img);
                         });
                     }
-                    if (!strip.dataset.ready) {
+                    if (open && !strip.dataset.ready) {
                         strip.dataset.ready = "1";
                         const below = makeEl("div", "rv-actions");
-                        if (chaptersOnly) { addChapterButtons(below, c, t); } else { addSeriesButtons(below, t); }
+                        if (waiting) { addChapterButtons(below, c, t); }
+                        if (!chaptersOnly) { addSeriesButtons(below, t); }
                         strip.appendChild(below);
                     }
-                    strip.hidden = !strip.hidden;
-                }));
-                if (chaptersOnly) { addChapterButtons(line, c, t); }
+                    strip.hidden = !open;
+                }
+                openers.push(setOpen);
+                line.appendChild(smallBtn("Read it", function () { setOpen(strip.hidden); }));
+                if (waiting) { addChapterButtons(line, c, t); }
                 card.appendChild(line);
                 card.appendChild(strip);
             });
