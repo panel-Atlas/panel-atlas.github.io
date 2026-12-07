@@ -1974,8 +1974,17 @@ if (readerBar) {
     let lastTab = "read";
 
     function updatePercent() {
-        const range = document.documentElement.scrollHeight - window.innerHeight;
-        const percent = range > 0 ? Math.min(100, Math.max(0, Math.round(window.scrollY / range * 100))) : 0;
+        /* Measure only the chapter on screen: infinite scroll adds more chapters below */
+        const top = window.scrollY;
+        const firstImg = readerContent.querySelector(".reader-img");
+        const starts = [firstImg ? firstImg.getBoundingClientRect().top + top : 0];
+        readerContent.querySelectorAll(".next-chapter").forEach(function (el) { starts.push(el.getBoundingClientRect().top + top); });
+        const endBoxEl = document.querySelector(".reader-end");
+        starts.push(endBoxEl ? endBoxEl.getBoundingClientRect().top + top : document.documentElement.scrollHeight);
+        let n = 0;
+        for (let i = 0; i < starts.length - 1; i++) { if (top + window.innerHeight * 0.4 >= starts[i]) { n = i; } }
+        const range = starts[n + 1] - starts[n] - window.innerHeight;
+        const percent = range > 0 ? Math.min(100, Math.max(0, Math.round((top - starts[n]) / range * 100))) : (top >= starts[n] ? 100 : 0);
         percentText.textContent = percent + "%";
         progressBar.style.width = percent + "%";
     }
