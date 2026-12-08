@@ -373,6 +373,15 @@ if (filterListBox) {
         start.href = resumeAt ? chapterHref(item.id, resumeAt.ch) : (first ? chapterHref(item.id, first.number) : "#");
         buttons.appendChild(details);
         buttons.appendChild(start);
+        const libBtn = textEl("button", "details-btn", "");
+        libBtn.type = "button";
+        function refreshLib() {
+            libBtn.textContent = getLibrary().includes(item.id) ? "\u2713 " + categoryName(item.id) + " \u25BE" : "Add to Library \u25BE";
+        }
+        libBtn.textContent = "Add to Library \u25BE";
+        setTimeout(refreshLib, 0); /* the library data is ready once the whole script has loaded */
+        libBtn.addEventListener("click", function () { openLibrarySheet(libBtn, item.id, refreshLib, "below"); });
+        buttons.appendChild(libBtn);
         info.appendChild(buttons);
         top.appendChild(info);
         card.querySelector(".genres").textContent = "Genres: " + item.genres.join(", ");
@@ -793,22 +802,26 @@ if (backButton) {
 
 const libraryButton = document.querySelector(".library-btn");
 if (libraryButton) {
-    const bookId = libraryButton.dataset.id;
+    /* The title id is filled in later by the details code, so always read it when needed */
+    function currentBookId() { return libraryButton.dataset.id; }
 
     function updateLibraryButton() {
-        const saved = getLibrary().includes(bookId);
-        libraryButton.textContent = saved ? "In Library: " + categoryName(bookId) : "Add to Library";
+        const bookId = currentBookId();
+        const saved = !!bookId && getLibrary().includes(bookId);
+        libraryButton.textContent = saved ? "\u2713 " + categoryName(bookId) + " \u25BE" : "Add to Library \u25BE";
     }
+    window.refreshLibraryButton = updateLibraryButton;
 
     libraryButton.addEventListener("click", function () {
-        openLibrarySheet(bookId, updateLibraryButton);
+        if (!currentBookId()) { return; }
+        openLibrarySheet(libraryButton, currentBookId(), updateLibraryButton, "below");
     });
 
     updateLibraryButton();
 
     const startButton = document.querySelector(".start-reading-btn");
     const progress = loadData("mp_progress", {});
-    if (startButton && getSettings().remember && progress[bookId + "-ch1"] > 0) {
+    if (startButton && getSettings().remember && progress[currentBookId() + "-ch1"] > 0) {
         startButton.textContent = "Continue Reading";
     }
 }
@@ -880,9 +893,7 @@ if (libraryTabs) {
     const listBox = document.getElementById("lib-list");
 
     function categoryOf(id) {
-        const meta = getMeta()[id] || "reading";
-        const valid = BASE_CATS.some(function (c) { return c[0] === meta; }) || getFolders().some(function (f) { return f.id === meta; });
-        return valid ? meta : "reading";
+        return catsOf(id).join(" ");
     }
     function allCats() {
         return BASE_CATS.concat(getFolders().map(function (f) { return [f.id, f.name]; }));
@@ -933,8 +944,8 @@ if (libraryTabs) {
         renderCats();
         listBox.textContent = "";
         const ids = getLibrary().filter(function (id) {
-            const cat = categoryOf(id);
-            return activeCat === "all" ? cat !== "trash" : cat === activeCat;
+            const cats = catsOf(id);
+            return activeCat === "all" ? cats.indexOf("trash") === -1 : cats.indexOf(activeCat) !== -1;
         });
 
         const folder = getFolders().find(function (f) { return f.id === activeCat; });
@@ -1011,29 +1022,12 @@ if (libraryTabs) {
             go.textContent = resume ? "Continue " + resume.ch + "/" + resume.total : "Start reading";
             row.appendChild(go);
 
-            const select = document.createElement("select");
+            const select = document.createElement("button");
+            select.type = "button";
             select.className = "lib-select";
-            allCats().filter(function (c) { return c[0] !== "all"; }).forEach(function (c) {
-                const option = document.createElement("option");
-                option.value = c[0];
-                option.textContent = c[1];
-                option.selected = c[0] === categoryOf(id);
-                select.appendChild(option);
-            });
-            const removeOption = document.createElement("option");
-            removeOption.value = "__remove";
-            removeOption.textContent = "Remove from library";
-            select.appendChild(removeOption);
-            select.addEventListener("change", function () {
-                if (select.value === "__remove") {
-                    saveData("mp_library", getLibrary().filter(function (other) { return other !== id; }));
-                } else {
-                    const meta = getMeta();
-                    meta[id] = select.value;
-                    saveData("mp_lib_meta", meta);
-                }
-                renderLibrary();
-                renderUpdates();
+            select.textContent = categoryName(id) + " \u25BE";
+            select.addEventListener("click", function () {
+                openLibrarySheet(select, id, function () { renderLibrary(); renderUpdates(); }, "below");
             });
             row.appendChild(select);
             card.appendChild(row);
@@ -1047,7 +1041,7 @@ if (libraryTabs) {
         const stats = getStats();
         let any = false;
         getLibrary().forEach(function (id) {
-            if (categoryOf(id) === "trash") { return; }
+            if (catsOf(id).indexOf("trash") !== -1) { return; }
             const item = titleItem(id);
             if (!item) { return; }
             const unread = item.chapters.filter(function (c) { return stats.read.indexOf(id + "-ch" + c.number) === -1; });
@@ -2186,12 +2180,12 @@ if (readerBar && ACTIVE_TITLE && ACTIVE_CHAPTER) {
     const panelLibraryButton = document.getElementById("rp-library");
     function updatePanelLibraryButton() {
         const saved = getLibrary().includes(panelLibraryButton.dataset.id);
-        panelLibraryButton.textContent = saved ? "\u2713 " + categoryName(panelLibraryButton.dataset.id) : "+ Add to Library";
+        panelLibraryButton.textContent = saved ? "\u2713 " + categoryName(panelLibraryButton.dataset.id) + " \u25BE" : "+ Add to Library \u25BE";
         panelLibraryButton.title = saved ? "Change or remove" : "Add to Library";
         panelLibraryButton.classList.toggle("saved", saved);
     }
     panelLibraryButton.addEventListener("click", function () {
-        openLibrarySheet(panelLibraryButton.dataset.id, updatePanelLibraryButton);
+        openLibrarySheet(panelLibraryButton, panelLibraryButton.dataset.id, updatePanelLibraryButton, "above");
     });
     updatePanelLibraryButton();
 
@@ -2544,6 +2538,7 @@ if (document.getElementById("details-report-btn") && ACTIVE_TITLE) {
         startBtn.textContent = resumeHere ? "Continue " + resumeHere.ch + "/" + resumeHere.total : "Start Reading";
     }
     document.querySelector(".library-btn").dataset.id = item.id;
+    if (window.refreshLibraryButton) { window.refreshLibraryButton(); }
     const chips = document.querySelector('[data-f="genres"]');
     item.genres.forEach(function (name) {
         const chip = document.createElement("span");
@@ -3631,74 +3626,102 @@ function pushLibrary() {
 })();
 
 /* ---------- Add to Library: a list slides up to choose where to save ---------- */
+/* The lists a title is in. Older saves held one list name, newer ones hold several. */
+function catsOf(id) {
+    const raw = getMeta()[id];
+    const list = Array.isArray(raw) ? raw : (raw ? [raw] : ["reading"]);
+    const valid = list.filter(function (c) {
+        return BASE_CATS.some(function (b) { return b[0] === c && c !== "all"; }) || getFolders().some(function (f) { return f.id === c; });
+    });
+    return valid.length ? valid : ["reading"];
+}
 function categoryName(id) {
-    const meta = getMeta()[id] || "reading";
     const all = BASE_CATS.concat(getFolders().map(function (f) { return [f.id, f.name]; }));
-    const found = all.find(function (c) { return c[0] === meta; });
-    return found ? found[1] : "Reading";
+    return catsOf(id).map(function (c) {
+        const found = all.find(function (x) { return x[0] === c; });
+        return found ? found[1] : "Reading";
+    }).join(", ");
 }
 
-function openLibrarySheet(id, done) {
-    if (document.getElementById("lib-sheet")) { return; }
-    const inLibrary = getLibrary().includes(id);
-    const current = getMeta()[id] || "reading";
-    const overlay = document.createElement("div");
-    overlay.id = "lib-sheet";
-    overlay.className = "lib-sheet-overlay";
-    const panel = document.createElement("div");
-    panel.className = "lib-sheet";
-    panel.setAttribute("role", "dialog");
-    panel.setAttribute("aria-label", "Save to");
-    panel.appendChild(textEl("div", "lib-sheet-title", "Save to"));
+/* Add to Library: a small list opens under (or above) the button. You can tick several lists at once. */
+function openLibrarySheet(anchor, id, done, placement) {
+    const old = document.getElementById("lib-menu");
+    if (old) { old.remove(); }
+    const menu = document.createElement("div");
+    menu.id = "lib-menu";
+    menu.className = "lib-menu";
+    menu.setAttribute("role", "menu");
 
     function close() {
-        panel.classList.remove("open");
-        overlay.classList.remove("open");
-        setTimeout(function () { overlay.remove(); }, 250);
+        menu.remove();
         document.removeEventListener("keydown", onKey);
+        document.removeEventListener("click", onOutside, true);
+        window.removeEventListener("scroll", close);
+        window.removeEventListener("resize", close);
     }
     function onKey(event) { if (event.key === "Escape") { close(); } }
-    document.addEventListener("keydown", onKey);
+    function onOutside(event) { if (!menu.contains(event.target) && event.target !== anchor && !anchor.contains(event.target)) { close(); } }
 
-    const choices = BASE_CATS.filter(function (c) { return c[0] !== "all" && c[0] !== "trash"; }).concat(getFolders().map(function (f) { return [f.id, f.name]; }));
-    choices.forEach(function (c) {
-        const row = document.createElement("button");
-        row.type = "button";
-        row.className = "lib-sheet-row" + (inLibrary && current === c[0] ? " on" : "");
-        row.textContent = (inLibrary && current === c[0] ? "✓ " : "") + c[1];
-        row.addEventListener("click", function () {
-            const meta = getMeta();
-            meta[id] = c[0];
-            saveData("mp_lib_meta", meta);
-            if (!inLibrary) { saveData("mp_library", getLibrary().concat([id])); }
-            showToast("Saved to " + c[1] + ".");
-            close();
-            if (done) { done(); }
-        });
-        panel.appendChild(row);
-    });
-
-    if (inLibrary) {
-        const remove = document.createElement("button");
-        remove.type = "button";
-        remove.className = "lib-sheet-row lib-sheet-remove";
-        remove.textContent = "Remove from library";
-        remove.addEventListener("click", function () {
-            saveData("mp_library", getLibrary().filter(function (other) { return other !== id; }));
-            showToast("Removed from your library.");
-            close();
-            if (done) { done(); }
-        });
-        panel.appendChild(remove);
+    function currentLists() {
+        return getLibrary().includes(id) ? catsOf(id) : [];
     }
+    function toggle(cat) {
+        let lists = currentLists().slice();
+        if (lists.indexOf(cat) !== -1) {
+            lists = lists.filter(function (c) { return c !== cat; });
+        } else if (cat === "trash") {
+            lists = ["trash"];
+        } else {
+            lists = lists.filter(function (c) { return c !== "trash"; }).concat([cat]);
+        }
+        const meta = getMeta();
+        if (lists.length) {
+            meta[id] = lists;
+            saveData("mp_lib_meta", meta);
+            if (!getLibrary().includes(id)) { saveData("mp_library", getLibrary().concat([id])); }
+        } else {
+            delete meta[id];
+            saveData("mp_lib_meta", meta);
+            saveData("mp_library", getLibrary().filter(function (other) { return other !== id; }));
+        }
+        if (done) { done(); }
+        draw();
+    }
+    function draw() {
+        menu.textContent = "";
+        const lists = currentLists();
+        const choices = BASE_CATS.filter(function (c) { return c[0] !== "all"; }).concat(getFolders().map(function (f) { return [f.id, f.name]; }));
+        choices.forEach(function (c) {
+            const on = lists.indexOf(c[0]) !== -1;
+            const row = document.createElement("button");
+            row.type = "button";
+            row.className = "lib-menu-row" + (on ? " on" : "");
+            row.setAttribute("role", "menuitemcheckbox");
+            row.setAttribute("aria-checked", on ? "true" : "false");
+            row.appendChild(textEl("span", "", c[1]));
+            row.appendChild(textEl("span", "lib-menu-box", on ? "\u2713" : ""));
+            row.addEventListener("click", function () { toggle(c[0]); });
+            menu.appendChild(row);
+        });
+    }
+    draw();
+    document.body.appendChild(menu);
 
-    overlay.addEventListener("click", function (event) { if (event.target === overlay) { close(); } });
-    overlay.appendChild(panel);
-    document.body.appendChild(overlay);
-    requestAnimationFrame(function () {
-        overlay.classList.add("open");
-        panel.classList.add("open");
-    });
+    const rect = anchor.getBoundingClientRect();
+    const width = Math.min(Math.max(rect.width, 240), window.innerWidth - 16);
+    menu.style.width = width + "px";
+    menu.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)) + "px";
+    if (placement === "above") {
+        menu.style.bottom = (window.innerHeight - rect.top + 6) + "px";
+    } else {
+        menu.style.top = (rect.bottom + 6) + "px";
+    }
+    setTimeout(function () {
+        document.addEventListener("keydown", onKey);
+        document.addEventListener("click", onOutside, true);
+        window.addEventListener("scroll", close, { passive: true });
+        window.addEventListener("resize", close);
+    }, 0);
 }
 
 /* ---------- Reviews: stats, list (likes, replies, names) and rating form ---------- */
