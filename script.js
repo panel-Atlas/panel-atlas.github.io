@@ -4401,7 +4401,7 @@ if (document.getElementById("admin-root")) {
             reviewPanel.textContent = "";
             seriesPanel.textContent = "";
             reportsPanel.textContent = "";
-            sbUser("GET", "titles?select=id,name,approved,author,artist,license,ai,source,summary,genres,cover,uploaded_by,added,chapters(id,number,title,pages,approved)&order=added.desc").then(function (titles) {
+            sbUser("GET", "titles?select=id,name,approved,author,artist,license,ai,source,summary,genres,cover,views,uploaded_by,added,chapters(id,number,title,pages,approved)&order=added.desc").then(function (titles) {
                 const pending = titles.filter(function (t) { return !t.approved; });
                 const chapterOnly = titles.filter(function (t) { return t.approved && t.chapters.some(function (c) { return !c.approved; }); });
                 reviewPanel.appendChild(makeEl("h3", "", "Waiting series (" + pending.length + ")"));
@@ -4432,8 +4432,21 @@ if (document.getElementById("admin-root")) {
                 seriesPanel.appendChild(makeEl("h3", "", "Live series (" + live.length + ")"));
                 live.forEach(function (t) {
                     const card = makeEl("div", "pf-box");
-                    card.appendChild(makeEl("p", "", t.name));
-                    card.appendChild(makeEl("p", "note", "Uploaded by " + (t.author || "?") + " · " + t.chapters.length + " chapters · " + t.id));
+                    const head = makeEl("div", "adm-head");
+                    if (t.cover) {
+                        const img = document.createElement("img");
+                        img.src = t.cover;
+                        img.alt = "Cover";
+                        head.appendChild(img);
+                    }
+                    const text = makeEl("div", "adm-head-text");
+                    const nameLine = makeEl("p", "", t.name);
+                    nameLine.style.fontWeight = "700";
+                    text.appendChild(nameLine);
+                    text.appendChild(makeEl("p", "note", "Views: " + (t.views || 0) + " · " + t.chapters.length + " chapters"));
+                    text.appendChild(makeEl("p", "note", "Uploaded by " + (t.author || "?") + " · " + t.id));
+                    head.appendChild(text);
+                    card.appendChild(head);
                     card.appendChild(genreEditor(t));
                     seriesPanel.appendChild(card);
                 });
