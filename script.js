@@ -1942,6 +1942,12 @@ if (profileForm) {
     } else {
         document.getElementById("pf-level").textContent = "LV " + level;
         document.getElementById("pf-xp").textContent = xp + " / " + floors[level + 1] + " XP";
+        (function () {
+            const day = localDay();
+            const todayPages = Math.max(Number(stats.dp[day]) || 0, (Array.isArray(stats.days[day]) ? stats.days[day].length : 0) * 10);
+            const line = document.getElementById("pf-xp-today");
+            if (line) { line.textContent = "Today: " + Math.min(10, Math.floor(todayPages / 10)) + " / 10 XP. Total XP adds up every day."; }
+        })();
         fill.style.width = Math.min(100, Math.round((xp - floors[level]) / (floors[level + 1] - floors[level]) * 100)) + "%";
         document.getElementById("pf-perk-level").textContent = "Level " + level;
         document.getElementById("pf-perk-next").textContent = "(" + (floors[level + 1] - xp) + " XP to level " + (level + 1) + ")";
