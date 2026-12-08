@@ -1475,6 +1475,22 @@ if (profileButton) {
 }
 
 
+/* Show an email as a grey bar. Tap to show it, tap again to hide it. */
+function hideableEmail(el, email) {
+    if (!el) { return; }
+    let shown = false;
+    el.classList.add("email-mask");
+    el.setAttribute("role", "button");
+    el.setAttribute("tabindex", "0");
+    function draw() {
+        el.textContent = shown ? email : "Tap to show email";
+        el.classList.toggle("is-hidden", !shown);
+    }
+    el.addEventListener("click", function () { shown = !shown; draw(); });
+    el.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); shown = !shown; draw(); } });
+    draw();
+}
+
 /* ---------- Reading stats and levels ---------- */
 function getStats() {
     const saved = loadData("mp_stats", {});
@@ -3508,9 +3524,8 @@ if (authForm) {
     if (isSignedIn()) {
         authOut.hidden = true;
         authIn.hidden = false;
-        document.getElementById("auth-who").textContent = currentSession().user.email;
-        const emailLine = document.getElementById("pf-email");
-        if (emailLine) { emailLine.textContent = currentSession().user.email; }
+        hideableEmail(document.getElementById("auth-who"), currentSession().user.email);
+        hideableEmail(document.getElementById("pf-email"), currentSession().user.email);
     }
 
     document.querySelectorAll(".pf-switch-btn").forEach(function (button) {
