@@ -1546,7 +1546,10 @@ function levelFloors() {
 /* XP from reading: 1 XP for every 10 pages you read, at most 10 XP a day */
 function readingXp(stats) {
     let xp = 0;
-    Object.keys(stats.days).forEach(function (day) {
+    const allDays = {};
+    Object.keys(stats.days).forEach(function (day) { allDays[day] = true; });
+    Object.keys(stats.dp).forEach(function (day) { allDays[day] = true; });
+    Object.keys(allDays).forEach(function (day) {
         const oldCount = Array.isArray(stats.days[day]) ? stats.days[day].length : 0;
         const pages = Number(stats.dp[day]) || 0;
         xp += Math.min(10, Math.floor(Math.max(oldCount * 10, pages) / 10));
