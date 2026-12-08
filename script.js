@@ -3646,8 +3646,14 @@ function categoryName(id) {
 /* Add to Library: a small list opens under (or above) the button. You can tick several lists at once. */
 function openLibrarySheet(anchor, id, done, placement) {
     const old = document.getElementById("lib-menu");
-    if (old) { old.remove(); }
+    if (old) {
+        /* a second tap on the same button closes the list */
+        const sameButton = old._anchor === anchor;
+        old._close();
+        if (sameButton) { return; }
+    }
     const menu = document.createElement("div");
+    menu._anchor = anchor;
     menu.id = "lib-menu";
     menu.className = "lib-menu";
     menu.setAttribute("role", "menu");
@@ -3659,6 +3665,7 @@ function openLibrarySheet(anchor, id, done, placement) {
         window.removeEventListener("scroll", close);
         window.removeEventListener("resize", close);
     }
+    menu._close = close;
     function onKey(event) { if (event.key === "Escape") { close(); } }
     function onOutside(event) { if (!menu.contains(event.target) && event.target !== anchor && !anchor.contains(event.target)) { close(); } }
 
@@ -3711,10 +3718,19 @@ function openLibrarySheet(anchor, id, done, placement) {
     const width = Math.min(Math.max(rect.width, 240), window.innerWidth - 16);
     menu.style.width = width + "px";
     menu.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)) + "px";
-    if (placement === "above") {
+    /* Open below (or above for the reader). If there is not enough room, flip to the other side and shrink to fit. */
+    const roomBelow = window.innerHeight - rect.bottom - 14;
+    const roomAbove = rect.top - 14;
+    const wanted = menu.scrollHeight + 14;
+    let above = placement === "above";
+    if (above && roomAbove < wanted && roomBelow > roomAbove) { above = false; }
+    if (!above && roomBelow < wanted && roomAbove > roomBelow) { above = true; }
+    if (above) {
         menu.style.bottom = (window.innerHeight - rect.top + 6) + "px";
+        menu.style.maxHeight = Math.max(120, roomAbove) + "px";
     } else {
         menu.style.top = (rect.bottom + 6) + "px";
+        menu.style.maxHeight = Math.max(120, roomBelow) + "px";
     }
     setTimeout(function () {
         document.addEventListener("keydown", onKey);
