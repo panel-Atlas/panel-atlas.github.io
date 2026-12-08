@@ -2784,8 +2784,8 @@ select.pf-input{
 .rv-total{font-size:14px;opacity:.75;margin:0 0 6px}
 .rv-form{margin-top:16px;display:flex;flex-direction:column;gap:8px}
 .rv-note{font-size:13px;opacity:.75;margin:0}
-.rv-stars{display:flex;gap:4px}
-.rv-star{background:none;border:0;font-size:28px;line-height:1;cursor:pointer;color:#8886;padding:0}
+.rv-stars{display:flex;gap:0;width:100%}
+.rv-star{flex:1 1 0;background:none;border:0;font-size:42px;line-height:1;cursor:pointer;color:#8886;padding:4px 0;text-align:center}
 .rv-star.on{color:#eab308}
 .rv-form textarea{width:100%;box-sizing:border-box;border-radius:8px;border:1px solid #8884;background:transparent;color:inherit;padding:8px;font:inherit}
 .rv-send{align-self:flex-start;border:0;border-radius:8px;background:#3b82f6;color:#fff;padding:8px 18px;font:inherit;cursor:pointer}
