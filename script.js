@@ -1511,6 +1511,12 @@ function seriesChapters(stats, id, item) {
             if (total > 0 && seen >= Math.ceil(total * 0.8)) { done[key] = true; }
         });
     }
+    /* Reading goes in order, so every chapter before the furthest one you finished counts too */
+    if (item && item.chapters) {
+        let furthest = 0;
+        item.chapters.forEach(function (c) { if (done[prefix + c.number] && c.number > furthest) { furthest = c.number; } });
+        return item.chapters.filter(function (c) { return c.number <= furthest; }).length;
+    }
     return Object.keys(done).length;
 }
 
