@@ -1496,14 +1496,22 @@ function pagesRead(stats) {
 function chaptersCounted(stats) {
     return Math.floor(pagesRead(stats) / 10);
 }
-/* Chapters of one series you have read: finished chapters, or pages read in it divided by 10, whichever is more */
-function seriesChapters(stats, id) {
+/* Chapters of one series you have read. Each chapter counts as 1, however many pages it has:
+   it counts when you finished it, or when you have seen about 80% of its pages. */
+function seriesChapters(stats, id, item) {
+    item = item || (window.TITLES || []).find(function (t) { return t.id === id; });
     const prefix = id + "-ch";
-    let finished = 0;
-    let pages = 0;
-    stats.read.forEach(function (key) { if (key.indexOf(prefix) === 0) { finished += 1; if (!(key in stats.pg)) { pages += 10; } } });
-    Object.keys(stats.pg).forEach(function (key) { if (key.indexOf(prefix) === 0) { pages += Number(stats.pg[key]) || 0; } });
-    return Math.max(finished, Math.floor(pages / 10));
+    const done = {};
+    stats.read.forEach(function (key) { if (key.indexOf(prefix) === 0) { done[key] = true; } });
+    if (item && item.chapters) {
+        item.chapters.forEach(function (c) {
+            const key = prefix + c.number;
+            const total = Array.isArray(c.pages) ? c.pages.length : 0;
+            const seen = Number(stats.pg[key]) || 0;
+            if (total > 0 && seen >= Math.ceil(total * 0.8)) { done[key] = true; }
+        });
+    }
+    return Object.keys(done).length;
 }
 
 /* Levels. Level 0 is a guest (not signed in). Signing in starts you at level 1. */
@@ -1513,13 +1521,13 @@ function isSignedIn() {
 function levelFloors() {
     return [0, 0, 100, 500, 1500, 3000];
 }
-/* XP from reading: 1 XP for every 10 pages you read, with no daily limit */
+/* XP from reading: 1 XP for every 10 pages you read, at most 10 XP a day */
 function readingXp(stats) {
     let xp = 0;
     Object.keys(stats.days).forEach(function (day) {
         const oldCount = Array.isArray(stats.days[day]) ? stats.days[day].length : 0;
         const pages = Number(stats.dp[day]) || 0;
-        xp += Math.floor(Math.max(oldCount * 10, pages) / 10);
+        xp += Math.min(10, Math.floor(Math.max(oldCount * 10, pages) / 10));
     });
     return xp;
 }
@@ -3983,7 +3991,7 @@ if (document.getElementById("rv-stats") && ACTIVE_TITLE) {
             const stats = getStats();
             const level = levelNow(currentXp(stats));
             const total = ACTIVE_TITLE.chapters.length;
-            const read = seriesChapters(stats, id);
+            const read = seriesChapters(stats, id, ACTIVE_TITLE);
             const old = mine();
             if (!isSignedIn()) { lockForm("Sign in to rate this series."); return; }
             if (!canReview(level, total, read)) {
