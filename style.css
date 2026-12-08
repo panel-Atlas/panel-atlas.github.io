@@ -3084,3 +3084,4 @@ a.cover-link{color:inherit;text-decoration:none;display:contents}
 .lib-menu-box{display:inline-flex;align-items:center;justify-content:center;flex:none;width:20px;height:20px;border:2px solid currentColor;border-radius:5px;font-size:14px;line-height:1}
 .lib-menu-row.on .lib-menu-box{background:#3b82f6;border-color:#3b82f6;color:#fff}
 :is([data-theme="dark"],[data-theme="light"]) .lib-menu{background:var(--panel);color:var(--text);border-color:var(--line)}
+[hidden].pf-check{display:none !important}

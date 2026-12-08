@@ -3986,6 +3986,7 @@ if (document.getElementById("rv-stats") && ACTIVE_TITLE) {
                     text.disabled = false;
                     text.placeholder = "Write a comment (optional)";
                     send.disabled = false;
+                    saveReview();
                 });
                 starsBox.appendChild(b);
             }
@@ -4019,8 +4020,7 @@ if (document.getElementById("rv-stats") && ACTIVE_TITLE) {
             drawStars();
         }
 
-        form.addEventListener("submit", function (event) {
-            event.preventDefault();
+        function saveReview() {
             if (!picked) { return; }
             const entry = { rating: picked, body: text.value.trim(), ts: Date.now() };
             const all = localAll();
@@ -4031,6 +4031,10 @@ if (document.getElementById("rv-stats") && ACTIVE_TITLE) {
             if (isSignedIn() && window.SUPABASE) {
                 sbUser("POST", "reviews?on_conflict=title_id,user_id", { title_id: id, rating: entry.rating, body: entry.body || null }, "resolution=merge-duplicates").then(function () { note.textContent = "Saved."; load(); }).catch(function (error) { note.textContent = "Saved on this device only. " + error.message; });
             }
+        }
+        form.addEventListener("submit", function (event) {
+            event.preventDefault();
+            saveReview();
         });
 
         document.getElementById("rv-only").addEventListener("click", function () {
@@ -4201,6 +4205,24 @@ loadNotices();
         saveData("mp_creator_tag", box.checked);
         pushLevels();
         showToast(box.checked ? "Creator tag is shown." : "Creator tag is hidden.");
+    });
+})();
+
+/* Owner only: show or hide the DEV badge next to your name */
+(function () {
+    const row = document.getElementById("pf-dev-row");
+    const box = document.getElementById("pf-show-dev");
+    if (!row || !box || localStorage.getItem("mp_is_admin") !== "1") { return; }
+    const session = currentSession();
+    if (!session || !session.user || !window.SUPABASE) { return; }
+    row.hidden = false;
+    sbUser("GET", "profiles?id=eq." + session.user.id + "&select=badge").then(function (rows) {
+        box.checked = !!(rows && rows[0] && rows[0].badge);
+    }).catch(function () {});
+    box.addEventListener("change", function () {
+        sbUser("PATCH", "profiles?id=eq." + session.user.id, { badge: box.checked ? "DEV" : null }, "return=minimal")
+            .then(function () { showToast(box.checked ? "DEV badge is shown." : "DEV badge is hidden."); })
+            .catch(function (e) { box.checked = !box.checked; showToast("Could not change: " + e.message); });
     });
 })();
 
