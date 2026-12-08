@@ -1492,6 +1492,11 @@ function hideableEmail(el, email) {
 }
 
 /* ---------- Reading stats and levels ---------- */
+/* Today's date on your own clock (not UTC), so a day ends at your midnight */
+function localDay() {
+    const d = new Date();
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
 function getStats() {
     const saved = loadData("mp_stats", {});
     return {
@@ -1635,7 +1640,7 @@ if (document.getElementById("reader-bar") && typeof ACTIVE_TITLE !== "undefined"
             stats.read.push(key);
             changed = true;
         }
-        const today = new Date().toISOString().slice(0, 10);
+        const today = localDay();
         if (!Array.isArray(stats.days[today])) { stats.days[today] = []; }
         if (stats.days[today].indexOf(key) === -1) {
             stats.days[today].push(key);
@@ -1669,7 +1674,7 @@ if (document.getElementById("reader-bar") && typeof ACTIVE_TITLE !== "undefined"
             if (img.complete && img.naturalHeight && img.getBoundingClientRect().top + window.scrollY < bottom) { seen[num] = index[num]; }
         });
         const stats = getStats();
-        const today = new Date().toISOString().slice(0, 10);
+        const today = localDay();
         let changed = false;
         Object.keys(seen).forEach(function (num) {
             const key = ACTIVE_TITLE.id + "-ch" + num;
