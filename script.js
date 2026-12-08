@@ -880,7 +880,7 @@ function agoText(ms) {
     return plural(Math.floor(s / (86400 * 30)), "month");
 }
 function readCount(titleId) {
-    return getStats().read.filter(function (key) { return key.indexOf(titleId + "-ch") === 0; }).length;
+    return seriesChapters(getStats(), titleId);
 }
 function titleItem(id) {
     return (window.TITLES || []).find(function (t) { return t.id === id; });
@@ -1496,6 +1496,15 @@ function pagesRead(stats) {
 function chaptersCounted(stats) {
     return Math.floor(pagesRead(stats) / 10);
 }
+/* Chapters of one series you have read: finished chapters, or pages read in it divided by 10, whichever is more */
+function seriesChapters(stats, id) {
+    const prefix = id + "-ch";
+    let finished = 0;
+    let pages = 0;
+    stats.read.forEach(function (key) { if (key.indexOf(prefix) === 0) { finished += 1; if (!(key in stats.pg)) { pages += 10; } } });
+    Object.keys(stats.pg).forEach(function (key) { if (key.indexOf(prefix) === 0) { pages += Number(stats.pg[key]) || 0; } });
+    return Math.max(finished, Math.floor(pages / 10));
+}
 
 /* Levels. Level 0 is a guest (not signed in). Signing in starts you at level 1. */
 function isSignedIn() {
@@ -1504,13 +1513,13 @@ function isSignedIn() {
 function levelFloors() {
     return [0, 0, 100, 500, 1500, 3000];
 }
-/* XP from reading: 10 XP for each day on which you read 10 or more chapters */
+/* XP from reading: 1 XP for every 10 pages you read, with no daily limit */
 function readingXp(stats) {
     let xp = 0;
     Object.keys(stats.days).forEach(function (day) {
         const oldCount = Array.isArray(stats.days[day]) ? stats.days[day].length : 0;
         const pages = Number(stats.dp[day]) || 0;
-        if (Math.max(oldCount * 10, pages) >= 100) { xp += 10; }
+        xp += Math.floor(Math.max(oldCount * 10, pages) / 10);
     });
     return xp;
 }
@@ -3974,8 +3983,7 @@ if (document.getElementById("rv-stats") && ACTIVE_TITLE) {
             const stats = getStats();
             const level = levelNow(currentXp(stats));
             const total = ACTIVE_TITLE.chapters.length;
-            let read = 0;
-            stats.read.forEach(function (key) { if (key.indexOf(id + "-ch") === 0) { read += 1; } });
+            const read = seriesChapters(stats, id);
             const old = mine();
             if (!isSignedIn()) { lockForm("Sign in to rate this series."); return; }
             if (!canReview(level, total, read)) {
