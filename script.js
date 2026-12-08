@@ -1640,11 +1640,14 @@ if (document.getElementById("reader-bar") && typeof ACTIVE_TITLE !== "undefined"
     function trackPages() {
         const bottom = window.scrollY + window.innerHeight;
         const seen = {};
+        const index = {};
         readerContent.querySelectorAll(".reader-img").forEach(function (img) {
             const block = img.closest(".next-chapter");
             const num = block ? block.dataset.num : ACTIVE_CHAPTER.number;
-            if (!num || !img.complete || !img.naturalHeight) { return; }
-            if (img.getBoundingClientRect().top + window.scrollY < bottom) { seen[num] = (seen[num] || 0) + 1; }
+            if (!num) { return; }
+            index[num] = (index[num] || 0) + 1;
+            /* The furthest loaded page that has been on screen counts, and so does every page before it (fast swipes skip pages) */
+            if (img.complete && img.naturalHeight && img.getBoundingClientRect().top + window.scrollY < bottom) { seen[num] = index[num]; }
         });
         const stats = getStats();
         const today = new Date().toISOString().slice(0, 10);
