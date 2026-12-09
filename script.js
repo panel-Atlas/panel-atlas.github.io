@@ -3691,11 +3691,13 @@ function catsOf(id) {
     return valid.length ? valid : ["reading"];
 }
 function categoryName(id) {
+    /* Show only one name: the main list (Reading, Read Later, Completed, Trash), else the first folder */
     const all = BASE_CATS.concat(getFolders().map(function (f) { return [f.id, f.name]; }));
-    return catsOf(id).map(function (c) {
-        const found = all.find(function (x) { return x[0] === c; });
-        return found ? found[1] : "Reading";
-    }).join(", ");
+    const list = catsOf(id);
+    const baseIds = BASE_CATS.map(function (b) { return b[0]; });
+    const main = list.find(function (c) { return baseIds.indexOf(c) !== -1; }) || list[0];
+    const found = all.find(function (x) { return x[0] === main; });
+    return found ? found[1] : "Reading";
 }
 
 /* Add to Library: a small list opens under (or above) the button. You can tick several lists at once. */
@@ -3724,6 +3726,7 @@ function openLibrarySheet(anchor, id, done, placement) {
     function onKey(event) { if (event.key === "Escape") { close(); } }
     function onOutside(event) { if (!menu.contains(event.target) && event.target !== anchor && !anchor.contains(event.target)) { close(); } }
 
+    const baseIds = BASE_CATS.map(function (b) { return b[0]; });
     function currentLists() {
         return getLibrary().includes(id) ? catsOf(id) : [];
     }
@@ -3733,6 +3736,9 @@ function openLibrarySheet(anchor, id, done, placement) {
             lists = lists.filter(function (c) { return c !== cat; });
         } else if (cat === "trash") {
             lists = ["trash"];
+        } else if (baseIds.indexOf(cat) !== -1) {
+            /* Reading, Read Later and Completed: only one of them at a time */
+            lists = lists.filter(function (c) { return c !== "trash" && baseIds.indexOf(c) === -1; }).concat([cat]);
         } else {
             lists = lists.filter(function (c) { return c !== "trash"; }).concat([cat]);
         }
