@@ -961,8 +961,8 @@ div.reader-manhua > a{
 }
 :root[data-theme="light"]{
   color-scheme:light;
-  --page:#F4F4F4; --text:#141414; --panel:#FFFFFF; --card:#E6E6E6; --btn:#E0E0E0; --btn-hover:#CFCFCF;
-  --btn-text:#141414; --line:#8A8A8A; --field:#FFFFFF; --title:#CFCFCF; --off-bg:#D4D4D4; --off-fg:#6E6E6E;
+  --page:#FFFFFF; --text:#141414; --panel:#FFFFFF; --card:#FFFFFF; --btn:#F0F0F0; --btn-hover:#E2E2E2;
+  --btn-text:#141414; --line:#8A8A8A; --field:#FFFFFF; --title:#EDEDED; --off-bg:#EBEBEB; --off-fg:#6E6E6E;
 }
 :is([data-theme="dark"],[data-theme="light"]) body{
   background-color:var(--page);
@@ -3127,5 +3127,3 @@ a.cover-link{color:inherit;text-decoration:none;display:contents}
 .novel-info .card-go-btn{font-weight:600}
 .novel-info .card-go-tag{color:inherit;opacity:.7}
 
-/* The library list uses the same main light colour as the cards, in every theme */
-.lib-menu,:is([data-theme="dark"],[data-theme="light"]) .lib-menu{background:var(--card,#E6E6E6);color:var(--text,#141414);border-color:var(--line,#8A8A8A)}
