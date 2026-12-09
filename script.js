@@ -4389,15 +4389,20 @@ if (contactForm) {
 (function () {
     try {
         if (!window.SUPABASE || location.pathname.indexOf("admin") !== -1) { return; }
-        const today = new Date().toISOString().slice(0, 10);
+        const today = localDay();
         const signed = isSignedIn();
-        const dayKey = signed ? "mp_visit_day_in" : "mp_visit_day";
-        if (localStorage.getItem(dayKey) === today) { return; }
-        localStorage.setItem(dayKey, today);
+        /* One visit per device per day. If you were counted logged out and then log in, your visit moves to "logged in" instead of counting twice. */
+        let state = localStorage.getItem("mp_visit_state") || "";
+        if (state.indexOf(today + "|") !== 0) { state = ""; }
+        if (!state && localStorage.getItem("mp_visit_day_in") === today) { state = today + "|in"; }
+        if (!state && localStorage.getItem("mp_visit_day") === today) { state = today + "|out"; }
+        const was = state ? state.split("|")[1] : "";
+        if (was === "in" || (was === "out" && !signed)) { return; }
+        localStorage.setItem("mp_visit_state", today + "|" + (signed ? "in" : "out"));
         fetch(window.SUPABASE.url + "/rest/v1/rpc/add_visit", {
             method: "POST",
             headers: { apikey: window.SUPABASE.key, "Content-Type": "application/json" },
-            body: JSON.stringify({ signed: signed })
+            body: JSON.stringify({ signed: signed, upgrade: was === "out" })
         }).catch(function () {});
     } catch (error) { /* ignore */ }
 })();
@@ -4609,7 +4614,7 @@ if (document.getElementById("admin-root")) {
                     ["Visitors", function (box) {
                         if (!x) { box.appendChild(makeEl("p", "note", "Run stats2.sql in Supabase to split visitors by login.")); return; }
                         box.appendChild(table(["No login", "Logged in", "Total"], triRows(x.visit_days, "o", "i", sumRows(x.visit_days, "o"), sumRows(x.visit_days, "i"))));
-                        box.appendChild(makeEl("p", "note", "A device is counted once per day for each state. Someone who visits logged out and then logs in the same day is counted in both columns."));
+                        box.appendChild(makeEl("p", "note", "A device is counted once per day. If someone visits logged out and then logs in the same day, they move to the Logged in column."));
                         const series = [{ name: "No login", color: "#64748b", values: perDay(x.visit_days, "o", fortnight) }, { name: "Logged in", color: "#22c55e", values: perDay(x.visit_days, "i", fortnight) }];
                         withGraph(box, function (g) { g.appendChild(makeEl("p", "note", "Visitors per day, last 14 days")); g.appendChild(columnChart(fortnight, series)); g.appendChild(legend(series)); });
                     }],
