@@ -1220,7 +1220,7 @@ if (document.querySelector(".reader-content") && ACTIVE_TITLE && ACTIVE_CHAPTER)
                 links[n].removeAttribute("aria-disabled");
             }
         });
-        bar.querySelector("span").textContent = "Chapter " + ACTIVE_CHAPTER.number;
+        bar.querySelector("span").textContent = chapterHead(ACTIVE_CHAPTER);
     });
     document.querySelector(".reader-end p").textContent = "End of " + ACTIVE_CHAPTER.title;
     document.querySelector(".reader-end a").href = "details.html?title=" + ACTIVE_TITLE.id;
@@ -2651,7 +2651,7 @@ if (document.getElementById("reader-bar") && readerContent && ACTIVE_TITLE && AC
                     links[n].setAttribute("aria-disabled", "true");
                 }
             });
-            bar.querySelector("span").textContent = "Chapter " + chapter.number;
+            bar.querySelector("span").textContent = chapterHead(chapter);
         });
         const menuPrev = document.getElementById("rp-prev");
         const menuNext = document.getElementById("rp-next");
@@ -2879,7 +2879,7 @@ if (creatorForm) {
                     license: val("cr-license"), ai: val("cr-ai") || "no", source: val("cr-source") || null, cover: coverUrl,
                     approved: false, uploaded_by: uid
                 }, "return=minimal").then(function () {
-                    return sbUser("POST", "chapters", { title_id: slug, number: 1, title: chapterTitle(1, val("cr-chname")), pages: urls }, "return=minimal");
+                    return sbUser("POST", "chapters", { title_id: slug, number: 1, title: chapterTitle(1, val("cr-chname"), val("cr-chlabel")), pages: urls }, "return=minimal");
                 });
             });
         }).then(function () {
@@ -3026,9 +3026,39 @@ function shrinkToPieces(file, maxBytes) {
         });
     });
 }
-function chapterTitle(number, name) {
+/* The title readers see. A label like "Prologue" or "1.1" replaces "Chapter N". */
+function chapterTitle(number, name, label) {
     const clean = (name || "").trim().slice(0, 80);
-    return clean ? "Chapter " + number + ": " + clean : "Chapter " + number;
+    let head = (label || "").trim().slice(0, 30);
+    if (/^[\d.]+$/.test(head)) { head = "Chapter " + head; }
+    if (!head) { head = "Chapter " + number; }
+    return clean ? head + ": " + clean : head;
+}
+/* The short heading for a chapter, like "Prologue" or "Chapter 1.1" */
+function chapterHead(ch) {
+    const text = String((ch && ch.title) || "");
+    const at = text.indexOf(":");
+    const head = (at === -1 ? text : text.slice(0, at)).trim();
+    return head || "Chapter " + (ch ? ch.number : "");
+}
+/* Split a saved title back into its label and its name */
+function splitTitle(title) {
+    const text = String(title || "");
+    const at = text.indexOf(":");
+    const head = (at === -1 ? text : text.slice(0, at)).trim();
+    const name = at === -1 ? "" : text.slice(at + 1).trim();
+    const plain = head.match(/^Chapter ([\d.]+)$/);
+    return { label: plain ? plain[1] : head, name: name };
+}
+/* The next label to suggest: one more than the biggest chapter number already used */
+function suggestLabel(chapters) {
+    let top = 0;
+    (chapters || []).forEach(function (c) {
+        const m = String(c.title || "").match(/^Chapter (\d+)/);
+        const n = m ? Number(m[1]) : 0;
+        if (n > top) { top = n; }
+    });
+    return String(top + 1);
 }
 function sortedFiles(list) {
     return Array.from(list).sort(function (a, b) { return a.name.localeCompare(b.name, undefined, { numeric: true }); });
@@ -3319,17 +3349,24 @@ function loadMyUploads() {
                 numBox.min = "1";
                 numBox.value = String(ch.number);
                 panel.appendChild(numBox);
+                panel.appendChild(makeEl("p", "note", "Label readers see (for example Prologue, 1.1 or Extra). Leave it as the number for a normal chapter."));
+                const labelInput = makeEl("input", "pf-input");
+                labelInput.type = "text";
+                labelInput.maxLength = 30;
+                const parts = splitTitle(ch.title);
+                labelInput.value = parts.label;
+                panel.appendChild(labelInput);
                 panel.appendChild(makeEl("p", "note", "Chapter name"));
                 const nameInput = makeEl("input", "pf-input");
                 nameInput.type = "text";
                 nameInput.maxLength = 80;
-                nameInput.value = ch.title.replace(/^Chapter \d+:?\s*/, "");
+                nameInput.value = parts.name;
                 panel.appendChild(nameInput);
-                panel.appendChild(smallBtn("Save number and name", function () {
+                panel.appendChild(smallBtn("Save number, label and name", function () {
                     const next = Number(numBox.value);
                     if (!Number.isInteger(next) || next < 1) { showToast("Enter a chapter number of 1 or more."); return; }
                     if (next !== ch.number && row.chapters.some(function (c) { return c.number === next; })) { showToast("Chapter " + next + " already exists."); return; }
-                    sbUser("PATCH", "chapters?id=eq." + ch.id, { number: next, title: chapterTitle(next, nameInput.value) }).then(loadMyUploads).catch(function (e) { showToast("Could not save: " + e.message); });
+                    sbUser("PATCH", "chapters?id=eq." + ch.id, { number: next, title: chapterTitle(next, nameInput.value, labelInput.value) }).then(loadMyUploads).catch(function (e) { showToast("Could not save: " + e.message); });
                 }));
 
                 panel.appendChild(makeEl("p", "note", "Replace the pages. The old pages stay on the site until the site owner approves the new ones."));
@@ -3383,10 +3420,15 @@ function loadMyUploads() {
 
             /* add a chapter */
             const next = row.chapters.reduce(function (m, c) { return Math.max(m, c.number); }, 0) + 1;
+            const labelBox = makeEl("input", "pf-input");
+            labelBox.type = "text";
+            labelBox.maxLength = 30;
+            labelBox.value = suggestLabel(row.chapters);
+            labelBox.placeholder = "Label: Prologue, 1.1, Extra...";
             const nameBox = makeEl("input", "pf-input");
             nameBox.type = "text";
             nameBox.maxLength = 80;
-            nameBox.placeholder = "Chapter " + next + " name (optional)";
+            nameBox.placeholder = "Chapter name (optional)";
             nameBox.autocomplete = "off";
             const picker = makeEl("input", "pf-input");
             picker.type = "file";
@@ -3413,7 +3455,7 @@ function loadMyUploads() {
                 const files = sortedFiles(picker.files);
                 go.disabled = true;
                 uploadPages(session.user.id + "/" + row.id + "/ch-" + next, files, function (n) { msg.textContent = "Uploading page " + n + "..."; }).then(function (urls) {
-                    return sbUser("POST", "chapters", { title_id: row.id, number: next, title: chapterTitle(next, nameBox.value), pages: urls }, "return=minimal");
+                    return sbUser("POST", "chapters", { title_id: row.id, number: next, title: chapterTitle(next, nameBox.value, labelBox.value), pages: urls }, "return=minimal");
                 }).then(function () {
                     showToast("Chapter " + next + " sent for approval.");
                     loadMyUploads();
@@ -3422,6 +3464,7 @@ function loadMyUploads() {
                     go.disabled = false;
                 });
             });
+            card.appendChild(labelBox);
             card.appendChild(nameBox);
             card.appendChild(picker);
             card.appendChild(go);
