@@ -3065,6 +3065,12 @@ function uploadPages(folder, files, onEach) {
 }
 
 /* Delete files from storage. Takes the public addresses we saved. */
+/* Ask twice before anything is deleted for good */
+function confirmTwice(name) {
+    return window.confirm("Delete \"" + name + "\" and all its chapters? This cannot be undone.")
+        && window.confirm("Last check: really delete \"" + name + "\" for good? There is no way to get it back.");
+}
+
 function deleteStoredFiles(urls) {
     const marker = "/object/public/comics/";
     const paths = urls.filter(function (u) { return typeof u === "string" && u.indexOf(marker) >= 0; }).map(function (u) { return decodeURIComponent(u.split(marker)[1]); });
@@ -3476,7 +3482,7 @@ function loadMyUploads() {
 
             /* delete the whole series */
             card.appendChild(smallBtn("Delete this series", function () {
-                if (!window.confirm("Delete " + row.name + " and all its chapters? This cannot be undone.")) { return; }
+                if (!confirmTwice(row.name)) { return; }
                 const files = [row.cover];
                 row.chapters.forEach(function (c) { (c.pages || []).forEach(function (p) { files.push(p); }); });
                 sbUser("DELETE", "titles?id=eq." + row.id).then(function () { return deleteStoredFiles(files); }).then(function () { showToast("Series deleted."); location.reload(); }).catch(function (e) { showToast("Could not delete: " + e.message); });
@@ -4637,6 +4643,23 @@ if (document.getElementById("admin-root")) {
             }));
         }
         function addSeriesButtons(where, t) {
+            if (t.approved) {
+                /* A live series: the owner can remove it. Two confirmations, then a reason the creator will read. */
+                where.appendChild(badBtn("Delete series", function () {
+                    if (!confirmTwice(t.name)) { return; }
+                    const why = window.prompt("Why are you deleting \"" + t.name + "\"? The creator will see this in their notifications.");
+                    const reason = why && why.trim() ? why.trim().slice(0, 300) : null;
+                    if (!reason) { showToast("Deleting needs a reason. Nothing was deleted."); return; }
+                    const files = [t.cover];
+                    t.chapters.forEach(function (c) { (c.pages || []).forEach(function (p) { files.push(p); }); });
+                    tellCreator(t.uploaded_by, "Your series \"" + t.name + "\" was removed by the site owner. Reason: " + reason)
+                        .then(function () { return sbUser("DELETE", "titles?id=eq." + t.id); })
+                        .then(function () { return deleteStoredFiles(files); })
+                        .then(function () { showToast("Series deleted."); })
+                        .then(load).catch(function (e) { showToast(e.message); });
+                }));
+                return;
+            }
             where.appendChild(okBtn("Approve series", function () {
                 sbUser("PATCH", "titles?id=eq." + t.id, { approved: true, updated: new Date().toISOString().slice(0, 10) })
                     .then(function () { return sbUser("PATCH", "chapters?title_id=eq." + t.id, { approved: true }); })
