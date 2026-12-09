@@ -3126,3 +3126,6 @@ a.cover-link{color:inherit;text-decoration:none;display:contents}
 .novel-info .card-lib-btn:hover,.novel-info .card-go-btn:hover{background:var(--btn-hover,#BDBDBD)}
 .novel-info .card-go-btn{font-weight:600}
 .novel-info .card-go-tag{color:inherit;opacity:.7}
+
+/* The library list uses the same main light colour as the cards, in every theme */
+.lib-menu,:is([data-theme="dark"],[data-theme="light"]) .lib-menu{background:var(--card,#E6E6E6);color:var(--text,#141414);border-color:var(--line,#8A8A8A)}
