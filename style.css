@@ -3127,3 +3127,8 @@ a.cover-link{color:inherit;text-decoration:none;display:contents}
 .novel-info .card-go-btn{font-weight:600}
 .novel-info .card-go-tag{color:inherit;opacity:.7}
 
+
+/* Genres: one line of chips you can swipe sideways */
+.d-chips,.genres.chip-row{display:flex;flex-wrap:nowrap;gap:6px;overflow-x:auto;overflow-y:hidden;padding-bottom:6px;-webkit-overflow-scrolling:touch;scrollbar-width:thin}
+.d-chips span,.genres.chip-row .chip{flex:0 0 auto;white-space:nowrap;padding:5px 12px;font-size:14px;font-weight:normal;border:1px solid #8888;border-radius:999px}
+.genres.chip-row{margin:0 0 10px}

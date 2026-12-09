@@ -388,7 +388,9 @@ if (filterListBox) {
         start.href = resumeAt ? chapterHref(item.id, resumeAt.ch) : (first ? chapterHref(item.id, first.number) : "#");
         info.appendChild(start);
         top.appendChild(info);
-        card.querySelector(".genres").textContent = "Genres: " + item.genres.join(", ");
+        const genreRow = card.querySelector(".genres");
+        genreRow.classList.add("chip-row");
+        item.genres.forEach(function (name) { genreRow.appendChild(textEl("span", "chip", name)); });
         const descEl = card.querySelector(".desc");
         descEl.textContent = item.summary;
         if ((item.summary || "").length > 150) {
