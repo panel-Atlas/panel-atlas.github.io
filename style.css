@@ -3103,3 +3103,17 @@ a.cover-link{color:inherit;text-decoration:none;display:contents}
 .novel-info .button-box{flex-wrap:wrap;margin-right:0;width:100%}
 .novel-info .button-box > .details-btn{flex:1 1 calc(50% - 3px)}
 .novel-info .button-box > button.details-btn{flex:1 1 100%}
+
+/* Series card, WTR-LAB style: stat tiles, library button, continue button */
+.novel-info .stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:0 0 8px}
+.stat-tile{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:6px 4px;min-width:0;border:1px solid #8884;border-radius:8px;background:#8881;text-align:center}
+.stat-label{font-size:10px;letter-spacing:.06em;text-transform:uppercase;opacity:.7}
+.stat-value{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.stat-value.st-ongoing::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#22c55e;margin-right:5px}
+.stat-value.st-ongoing{color:#16a34a}
+.card-lib-btn,.card-go-btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;box-sizing:border-box;height:44px;margin:0 0 8px;padding:0 8px;border-radius:8px;font:inherit;font-size:15px;white-space:nowrap;overflow:hidden;text-decoration:none;cursor:pointer}
+.card-lib-btn{background:transparent;color:inherit;border:1px solid #8886}
+.card-go-btn{background:transparent;color:#2563eb;border:1px solid #2563eb}
+.card-go-tag{font-size:12px;opacity:.7}
+.desc-clamp{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.desc-more{display:block;margin:4px 0 0;padding:0;background:none;border:0;color:inherit;font:inherit;font-size:14px;font-weight:600;text-decoration:underline;cursor:pointer}

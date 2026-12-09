@@ -361,31 +361,47 @@ if (filterListBox) {
         }
         const info = document.createElement("div");
         info.className = "novel-info";
-        [["Status: " + statusText(item)], ["Views: " + item.views], ["Chapters: " + item.chapters.length], ["Rating: " + rating]].forEach(function (row) {
-            info.appendChild(textEl("div", "stat-box", row[0]));
+        const grid = document.createElement("div");
+        grid.className = "stat-grid";
+        [["Status", statusText(item)], ["Views", String(item.views || 0)], ["Chapters", String(item.chapters.length)], ["Rating", rating]].forEach(function (row) {
+            const tile = document.createElement("div");
+            tile.className = "stat-tile";
+            tile.appendChild(textEl("span", "stat-label", row[0]));
+            const value = textEl("span", "stat-value", row[1]);
+            if (row[0] === "Status") { value.classList.add(/ongoing/i.test(row[1]) ? "st-ongoing" : "st-other"); }
+            tile.appendChild(value);
+            grid.appendChild(tile);
         });
-        const buttons = document.createElement("div");
-        buttons.className = "button-box";
-        const details = textEl("a", "details-btn", " Details");
-        details.href = detailsHref(item);
-        const resumeAt = resumeFor(item.id);
-        const start = textEl("a", "details-btn", resumeAt ? " Continue " + resumeAt.ch + "/" + resumeAt.total : " Start Reading");
-        start.href = resumeAt ? chapterHref(item.id, resumeAt.ch) : (first ? chapterHref(item.id, first.number) : "#");
-        buttons.appendChild(details);
-        buttons.appendChild(start);
-        const libBtn = textEl("button", "details-btn", "");
+        info.appendChild(grid);
+        const libBtn = textEl("button", "card-lib-btn", "");
         libBtn.type = "button";
         function refreshLib() {
-            libBtn.textContent = getLibrary().includes(item.id) ? "\u2713 " + categoryName(item.id) + " \u25BE" : "Add to Library \u25BE";
+            libBtn.textContent = getLibrary().includes(item.id) ? "\u2713 " + categoryName(item.id) + " \u25BE" : "+ Add to Library";
         }
-        libBtn.textContent = "Add to Library \u25BE";
+        libBtn.textContent = "+ Add to Library";
         setTimeout(refreshLib, 0); /* the library data is ready once the whole script has loaded */
         libBtn.addEventListener("click", function () { openLibrarySheet(libBtn, item.id, refreshLib, "below"); });
-        buttons.appendChild(libBtn);
-        info.appendChild(buttons);
+        info.appendChild(libBtn);
+        const resumeAt = resumeFor(item.id);
+        const start = textEl("a", "card-go-btn", resumeAt ? "Continue Reading" : "Start Reading");
+        if (resumeAt) { start.appendChild(textEl("span", "card-go-tag", "ch." + resumeAt.ch)); }
+        start.href = resumeAt ? chapterHref(item.id, resumeAt.ch) : (first ? chapterHref(item.id, first.number) : "#");
+        info.appendChild(start);
         top.appendChild(info);
         card.querySelector(".genres").textContent = "Genres: " + item.genres.join(", ");
-        card.querySelector(".desc").textContent = item.summary;
+        const descEl = card.querySelector(".desc");
+        descEl.textContent = item.summary;
+        if ((item.summary || "").length > 150) {
+            const para = descEl.parentNode;
+            para.classList.add("desc-clamp");
+            const more = textEl("button", "desc-more", "Show more");
+            more.type = "button";
+            more.addEventListener("click", function () {
+                const open = para.classList.toggle("desc-clamp");
+                more.textContent = open ? "Show more" : "Show less";
+            });
+            para.parentNode.appendChild(more);
+        }
         filterListBox.insertBefore(card, holder);
     });
 }
