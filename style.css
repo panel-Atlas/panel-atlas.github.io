@@ -3121,7 +3121,8 @@ a.cover-link{color:inherit;text-decoration:none;display:contents}
 /* Even space on both sides of the card info column */
 .novel-info{padding-left:10px;padding-right:10px;box-sizing:border-box}
 
-/* Continue Reading: always the same blue, in every theme */
-.novel-info .card-go-btn,:is([data-theme="dark"],[data-theme="light"]) .novel-info .card-go-btn{background:#2563eb !important;color:#fff !important;border:1px solid #2563eb !important}
-.novel-info .card-go-btn:hover{background:#1d4ed8 !important}
-.novel-info .card-go-btn .card-go-tag{color:#fff !important;opacity:.85}
+/* Card buttons follow the theme colours */
+.novel-info .card-lib-btn,.novel-info .card-go-btn{background:var(--btn,silver);color:var(--btn-text,black);border:1px solid var(--line,gray)}
+.novel-info .card-lib-btn:hover,.novel-info .card-go-btn:hover{background:var(--btn-hover,#BDBDBD)}
+.novel-info .card-go-btn{font-weight:600}
+.novel-info .card-go-tag{color:inherit;opacity:.7}
