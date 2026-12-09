@@ -3734,13 +3734,11 @@ function openLibrarySheet(anchor, id, done, placement) {
         let lists = currentLists().slice();
         if (lists.indexOf(cat) !== -1) {
             lists = lists.filter(function (c) { return c !== cat; });
-        } else if (cat === "trash") {
-            lists = ["trash"];
         } else if (baseIds.indexOf(cat) !== -1) {
-            /* Reading, Read Later and Completed: only one of them at a time */
-            lists = lists.filter(function (c) { return c !== "trash" && baseIds.indexOf(c) === -1; }).concat([cat]);
+            /* Reading, Read Later, Completed and Trash: only one of them at a time */
+            lists = lists.filter(function (c) { return baseIds.indexOf(c) === -1; }).concat([cat]);
         } else {
-            lists = lists.filter(function (c) { return c !== "trash"; }).concat([cat]);
+            lists = lists.concat([cat]);
         }
         const meta = getMeta();
         if (lists.length) {
