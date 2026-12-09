@@ -3132,3 +3132,23 @@ a.cover-link{color:inherit;text-decoration:none;display:contents}
 .d-chips,.genres.chip-row{display:flex;flex-wrap:nowrap;gap:6px;overflow-x:auto;overflow-y:hidden;padding-bottom:6px;-webkit-overflow-scrolling:touch;scrollbar-width:thin}
 .d-chips span,.genres.chip-row .chip{flex:0 0 auto;white-space:nowrap;padding:5px 12px;font-size:14px;font-weight:normal;border:1px solid #8888;border-radius:999px}
 .genres.chip-row{margin:0 0 10px}
+
+/* Admin stats: swipe sub-sections, tables, graph */
+.adm-subs{display:flex;flex-wrap:nowrap;gap:6px;overflow-x:auto;padding-bottom:6px;margin:6px 0 10px;scrollbar-width:thin}
+.adm-sub{flex:0 0 auto;white-space:nowrap;padding:6px 14px;border:1px solid #8888;border-radius:999px;background:transparent;color:inherit;font:inherit;font-size:14px;cursor:pointer}
+.adm-sub.active{background:#2563eb;border-color:#2563eb;color:#fff}
+.adm-table{border:1px solid #8884;border-radius:12px;overflow:hidden;margin:8px 0}
+.adm-trow{display:grid;grid-template-columns:1.3fr 1fr 1fr 1fr;gap:4px;padding:8px 10px;border-top:1px solid #8883;align-items:center;font-size:14px}
+.adm-trow:first-child{border-top:0}
+.adm-thead{background:#8881;font-size:12px;font-weight:600}
+.adm-trow b{text-align:right}
+.adm-thead span{text-align:right}
+.adm-thead span:first-child,.adm-tlabel{text-align:left}
+.adm-graph{margin-top:10px}
+.adm-chart{width:100%;height:auto;color:inherit}
+.adm-legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;margin-top:6px}
+.adm-legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
+.adm-bar-row{display:grid;grid-template-columns:34% 1fr auto;gap:8px;align-items:center;margin:6px 0;font-size:13px}
+.adm-bar-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.adm-bar-track{background:#8882;border-radius:6px;height:12px}
+.adm-bar-fill{background:#2563eb;height:12px;border-radius:6px}

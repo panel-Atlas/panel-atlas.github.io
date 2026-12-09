@@ -4390,12 +4390,14 @@ if (contactForm) {
     try {
         if (!window.SUPABASE || location.pathname.indexOf("admin") !== -1) { return; }
         const today = new Date().toISOString().slice(0, 10);
-        if (localStorage.getItem("mp_visit_day") === today) { return; }
-        localStorage.setItem("mp_visit_day", today);
+        const signed = isSignedIn();
+        const dayKey = signed ? "mp_visit_day_in" : "mp_visit_day";
+        if (localStorage.getItem(dayKey) === today) { return; }
+        localStorage.setItem(dayKey, today);
         fetch(window.SUPABASE.url + "/rest/v1/rpc/add_visit", {
             method: "POST",
             headers: { apikey: window.SUPABASE.key, "Content-Type": "application/json" },
-            body: "{}"
+            body: JSON.stringify({ signed: signed })
         }).catch(function () {});
     } catch (error) { /* ignore */ }
 })();
@@ -4415,7 +4417,7 @@ if (document.getElementById("reader-bar") && ACTIVE_TITLE && window.SUPABASE && 
             fetch(window.SUPABASE.url + "/rest/v1/rpc/add_view", {
                 method: "POST",
                 headers: { apikey: window.SUPABASE.key, "Content-Type": "application/json" },
-                body: JSON.stringify({ t: ACTIVE_TITLE.id })
+                body: JSON.stringify({ t: ACTIVE_TITLE.id, signed: !!me })
             }).catch(function () {});
         } catch (error) { /* ignore */ }
     })();
@@ -4477,24 +4479,185 @@ if (document.getElementById("admin-root")) {
             root.appendChild(reportsPanel);
             root.appendChild(statsPanel);
         }
+        /* ----- Stats: swipe sub-sections, numbers split by login, and a graph that stays hidden until you ask ----- */
+        function dayText(date) { return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0"); }
+        function lastDays(count) {
+            const out = [];
+            for (let i = count - 1; i >= 0; i -= 1) { const d = new Date(); d.setDate(d.getDate() - i); out.push(dayText(d)); }
+            return out;
+        }
+        function sumRows(rows, key, days) {
+            const set = days ? new Set(days) : null;
+            return rows.reduce(function (sum, r) { return (!set || set.has(String(r.d).slice(0, 10))) ? sum + (Number(r[key]) || 0) : sum; }, 0);
+        }
+        function table(headers, rows) {
+            const wrap = makeEl("div", "adm-table");
+            const head = makeEl("div", "adm-trow adm-thead");
+            ["" ].concat(headers).forEach(function (h) { head.appendChild(makeEl("span", "", h)); });
+            wrap.appendChild(head);
+            rows.forEach(function (row) {
+                const line = makeEl("div", "adm-trow");
+                row.forEach(function (cell, i) { line.appendChild(makeEl(i === 0 ? "span" : "b", i === 0 ? "adm-tlabel" : "", String(cell))); });
+                wrap.appendChild(line);
+            });
+            return wrap;
+        }
+        function tiles(pairs) {
+            const grid = makeEl("div", "adm-stats");
+            pairs.forEach(function (pair) {
+                const box = makeEl("div", "adm-stat");
+                box.appendChild(makeEl("b", "", String(pair[1] === undefined || pair[1] === null ? 0 : pair[1])));
+                box.appendChild(makeEl("span", "", pair[0]));
+                grid.appendChild(box);
+            });
+            return grid;
+        }
+        /* A small column chart drawn with SVG. Stacked when there is more than one series. */
+        function columnChart(labels, series) {
+            const W = 320, H = 170, left = 30, bottom = 22, top = 8;
+            const totals = labels.map(function (_, i) { return series.reduce(function (sum, s) { return sum + (s.values[i] || 0); }, 0); });
+            const max = Math.max(1, Math.max.apply(null, totals));
+            const NS = "http://www.w3.org/2000/svg";
+            const svg = document.createElementNS(NS, "svg");
+            svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+            svg.setAttribute("class", "adm-chart");
+            function add(tag, attrs, text) {
+                const el = document.createElementNS(NS, tag);
+                Object.keys(attrs).forEach(function (k) { el.setAttribute(k, attrs[k]); });
+                if (text !== undefined) { el.textContent = text; }
+                svg.appendChild(el);
+                return el;
+            }
+            const plotH = H - bottom - top;
+            [0, 0.5, 1].forEach(function (f) {
+                const y = top + plotH * (1 - f);
+                add("line", { x1: left, x2: W, y1: y, y2: y, stroke: "currentColor", "stroke-opacity": "0.2" });
+                add("text", { x: left - 4, y: y + 3, "text-anchor": "end", "font-size": "9", fill: "currentColor" }, String(Math.round(max * f)));
+            });
+            const slot = (W - left) / labels.length;
+            const barW = Math.max(3, slot * 0.7);
+            labels.forEach(function (label, i) {
+                let y = top + plotH;
+                series.forEach(function (s) {
+                    const v = s.values[i] || 0;
+                    const h = plotH * v / max;
+                    if (h > 0) { add("rect", { x: left + slot * i + (slot - barW) / 2, y: y - h, width: barW, height: h, fill: s.color, rx: "2" }); }
+                    y -= h;
+                });
+                if (labels.length <= 8 || i % 2 === 0) { add("text", { x: left + slot * i + slot / 2, y: H - 6, "text-anchor": "middle", "font-size": "8.5", fill: "currentColor" }, label.slice(5)); }
+            });
+            return svg;
+        }
+        function barList(items) {
+            const box = makeEl("div", "adm-bars");
+            const max = Math.max(1, Math.max.apply(null, items.map(function (i) { return i.views; })));
+            items.forEach(function (item) {
+                const row = makeEl("div", "adm-bar-row");
+                row.appendChild(makeEl("span", "adm-bar-name", item.name));
+                const track = makeEl("div", "adm-bar-track");
+                const fill = makeEl("div", "adm-bar-fill");
+                fill.style.width = Math.max(2, 100 * item.views / max) + "%";
+                track.appendChild(fill);
+                row.appendChild(track);
+                row.appendChild(makeEl("b", "", String(item.views)));
+                box.appendChild(row);
+            });
+            return box;
+        }
+        function legend(series) {
+            const box = makeEl("div", "adm-legend");
+            series.forEach(function (s) {
+                const item = makeEl("span", "", s.name);
+                const dot = makeEl("i", "");
+                dot.style.background = s.color;
+                item.insertBefore(dot, item.firstChild);
+                box.appendChild(item);
+            });
+            return box;
+        }
+        function withGraph(holder, makeGraph) {
+            const graphBox = makeEl("div", "adm-graph");
+            graphBox.hidden = true;
+            const toggle = smallBtn("Show graph", function () {
+                graphBox.hidden = !graphBox.hidden;
+                toggle.textContent = graphBox.hidden ? "Show graph" : "Hide graph";
+                if (!graphBox.hidden && !graphBox.dataset.ready) { graphBox.dataset.ready = "1"; makeGraph(graphBox); }
+            });
+            holder.appendChild(toggle);
+            holder.appendChild(graphBox);
+        }
         function loadStats() {
             statsPanel.textContent = "";
             statsPanel.appendChild(makeEl("p", "note", "Loading numbers..."));
-            sbUser("POST", "rpc/admin_stats", {}).then(function (d) {
+            Promise.all([sbUser("POST", "rpc/admin_stats", {}), sbUser("POST", "rpc/admin_stats2", {}).catch(function () { return null; })]).then(function (both) {
+                const d = both[0], x = both[1];
                 statsPanel.textContent = "";
-                const grid = makeEl("div", "adm-stats");
-                [["Accounts", d.accounts], ["New accounts (7 days)", d.new_accounts_7], ["Creators", d.creators],
-                 ["Visitors today", d.visits_today], ["Visitors (7 days)", d.visits_7], ["Visitors (all time)", d.visits_total],
-                 ["Series live", d.series], ["Series waiting", d.waiting_series], ["Chapters live", d.chapters],
-                 ["Chapters waiting", d.waiting_chapters], ["Series views", d.views], ["Reviews", d.reviews],
-                 ["Reports", d.reports], ["Messages", d.messages]].forEach(function (pair) {
-                    const box = makeEl("div", "adm-stat");
-                    box.appendChild(makeEl("b", "", String(pair[1] === undefined || pair[1] === null ? 0 : pair[1])));
-                    box.appendChild(makeEl("span", "", pair[0]));
-                    grid.appendChild(box);
+                const subs = makeEl("div", "adm-subs");
+                const body = makeEl("div", "adm-sub-body");
+                statsPanel.appendChild(subs);
+                statsPanel.appendChild(body);
+                const today = dayText(new Date());
+                const week = lastDays(7), month = lastDays(30), fortnight = lastDays(14);
+                function perDay(rows, key, days) {
+                    return days.map(function (day) { return sumRows(rows, key, [day]); });
+                }
+                function triRows(visitRows, outKey, inKey, outAll, inAll) {
+                    const r = function (label, days) { const o = sumRows(visitRows, outKey, days), i = sumRows(visitRows, inKey, days); return [label, o, i, o + i]; };
+                    return [r("Today", [today]), r("Last 7 days", week), r("Last 30 days", month), ["All time", outAll, inAll, outAll + inAll]];
+                }
+                const sections = [
+                    ["Visitors", function (box) {
+                        if (!x) { box.appendChild(makeEl("p", "note", "Run stats2.sql in Supabase to split visitors by login.")); return; }
+                        box.appendChild(table(["No login", "Logged in", "Total"], triRows(x.visit_days, "o", "i", sumRows(x.visit_days, "o"), sumRows(x.visit_days, "i"))));
+                        box.appendChild(makeEl("p", "note", "A device is counted once per day for each state. Someone who visits logged out and then logs in the same day is counted in both columns."));
+                        const series = [{ name: "No login", color: "#64748b", values: perDay(x.visit_days, "o", fortnight) }, { name: "Logged in", color: "#22c55e", values: perDay(x.visit_days, "i", fortnight) }];
+                        withGraph(box, function (g) { g.appendChild(makeEl("p", "note", "Visitors per day, last 14 days")); g.appendChild(columnChart(fortnight, series)); g.appendChild(legend(series)); });
+                    }],
+                    ["Views", function (box) {
+                        if (!x) { box.appendChild(makeEl("p", "note", "Run stats2.sql in Supabase to split views by login.")); return; }
+                        const inAll = sumRows(x.view_days, "i");
+                        const outAll = Math.max(0, (Number(x.views_total) || 0) - inAll);
+                        box.appendChild(table(["No login", "Logged in", "Total"], triRows(x.view_days, "o", "i", outAll, inAll)));
+                        box.appendChild(makeEl("p", "note", "A view is a chapter opened. Views from before this split count as no login. Your own works are never counted."));
+                        const series = [{ name: "No login", color: "#64748b", values: perDay(x.view_days, "o", fortnight) }, { name: "Logged in", color: "#22c55e", values: perDay(x.view_days, "i", fortnight) }];
+                        withGraph(box, function (g) { g.appendChild(makeEl("p", "note", "Views per day, last 14 days")); g.appendChild(columnChart(fortnight, series)); g.appendChild(legend(series)); });
+                    }],
+                    ["Accounts", function (box) {
+                        const rows = x ? x.account_days.map(function (r) { return { d: r.d, n: r.n }; }) : [];
+                        box.appendChild(tiles([["Accounts", d.accounts], ["New today", x ? sumRows(rows, "n", [today]) : "-"], ["New (7 days)", d.new_accounts_7], ["Creators", d.creators]]));
+                        if (!x) { box.appendChild(makeEl("p", "note", "Run stats2.sql in Supabase for the account graph.")); return; }
+                        const series = [{ name: "New accounts", color: "#3b82f6", values: perDay(rows, "n", fortnight) }];
+                        withGraph(box, function (g) { g.appendChild(makeEl("p", "note", "New accounts per day, last 14 days")); g.appendChild(columnChart(fortnight, series)); });
+                    }],
+                    ["Content", function (box) {
+                        box.appendChild(tiles([["Series live", d.series], ["Series waiting", d.waiting_series], ["Chapters live", d.chapters], ["Chapters waiting", d.waiting_chapters]]));
+                        if (!x) { box.appendChild(makeEl("p", "note", "Run stats2.sql in Supabase for the series graph.")); return; }
+                        withGraph(box, function (g) { g.appendChild(makeEl("p", "note", "Most viewed series")); g.appendChild(barList(x.top_series)); });
+                    }],
+                    ["Activity", function (box) {
+                        if (!x) { box.appendChild(tiles([["Reviews", d.reviews], ["Reports", d.reports], ["Messages", d.messages]])); box.appendChild(makeEl("p", "note", "Run stats2.sql in Supabase for the activity graph.")); return; }
+                        const rows = [["Today", [today]], ["Last 7 days", week], ["Last 30 days", month], ["All time", null]].map(function (p) {
+                            return [p[0], sumRows(x.review_days, "n", p[1]), sumRows(x.report_days, "n", p[1]), sumRows(x.message_days, "n", p[1])];
+                        });
+                        box.appendChild(table(["Reviews", "Reports", "Messages"], rows));
+                        const series = [{ name: "Reviews", color: "#3b82f6", values: perDay(x.review_days, "n", fortnight) }, { name: "Reports", color: "#ef4444", values: perDay(x.report_days, "n", fortnight) }, { name: "Messages", color: "#f59e0b", values: perDay(x.message_days, "n", fortnight) }];
+                        withGraph(box, function (g) { g.appendChild(makeEl("p", "note", "Reviews, reports and messages per day, last 14 days")); g.appendChild(columnChart(fortnight, series)); g.appendChild(legend(series)); });
+                    }]
+                ];
+                const subButtons = [];
+                function openSection(index) {
+                    subButtons.forEach(function (b, i) { b.classList.toggle("active", i === index); });
+                    body.textContent = "";
+                    sections[index][1](body);
+                }
+                sections.forEach(function (section, index) {
+                    const b = makeEl("button", "adm-sub", section[0]);
+                    b.type = "button";
+                    b.addEventListener("click", function () { openSection(index); });
+                    subs.appendChild(b);
+                    subButtons.push(b);
                 });
-                statsPanel.appendChild(grid);
-                statsPanel.appendChild(makeEl("p", "note", "A visitor is counted once per device per day."));
+                openSection(0);
             }).catch(function () {
                 statsPanel.textContent = "";
                 statsPanel.appendChild(makeEl("p", "note", "The numbers are not ready. Run stats.sql in Supabase first."));
