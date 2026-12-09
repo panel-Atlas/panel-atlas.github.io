@@ -19,7 +19,7 @@ A mobile-friendly website for browsing and reading Manga, Manhwa, Manhua and Com
 
 ## Pages
 
-`index.html`, `filter.html`, `details.html`, `reader.html`, `library.html`, `genres.html`, `profile.html`, `user.html` (public profile), `notifications.html`, `settings.html`, `faq.html`, `about.html`, `contact.html`, `privacy.html`, `404.html`, plus the admin page.
+`index.html`, `filter.html`, `details.html`, `reader.html`, `library.html`, `profile.html`, `user.html` (public profile), `notifications.html`, `settings.html`, `faq.html`, `about.html`, `contact.html`, `privacy.html`, `404.html`, plus the admin page.
 
 ## How it works
 
