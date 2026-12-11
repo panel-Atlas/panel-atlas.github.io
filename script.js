@@ -2304,10 +2304,23 @@ if (document.getElementById("reader-bar") && readerContent && ACTIVE_TITLE && AC
         return link && !link.classList.contains("disabled") ? link.getAttribute("href") : null;
     }
 
+    /* Put the page in the middle of the screen. A page taller than the screen starts at its top. */
+    function centerPage() {
+        const img = pageImages[pageIndex];
+        if (!img || img.hidden || getSettings().readerType !== "single") { return; }
+        const box = img.getBoundingClientRect();
+        const top = box.top + window.scrollY;
+        const target = box.height < window.innerHeight - 90 ? top + box.height / 2 - window.innerHeight / 2 : top - 8;
+        window.scrollTo(0, Math.max(0, Math.round(target)));
+    }
     function showPage() {
         pageImages.forEach(function (image, index) {
             image.hidden = index !== pageIndex;
         });
+        const shown = pageImages[pageIndex];
+        if (shown && getSettings().readerType === "single") {
+            if (shown.complete && shown.naturalHeight) { centerPage(); } else { shown.addEventListener("load", centerPage, { once: true }); }
+        }
         pnCount.textContent = "Page " + (pageIndex + 1) + " / " + pageImages.length;
 
         const prevChapter = chapterLink("rp-prev");
@@ -2332,7 +2345,7 @@ if (document.getElementById("reader-bar") && readerContent && ACTIVE_TITLE && AC
             pageIndex = target;
             rememberPage();
             showPage();
-            window.scrollTo(0, 0);
+            readerContent.scrollIntoView({ block: "start" });
         } else {
             const link = chapterLink(step < 0 ? "rp-prev" : "rp-next");
             if (link) {
@@ -2365,7 +2378,9 @@ if (document.getElementById("reader-bar") && readerContent && ACTIVE_TITLE && AC
         document.body.classList.toggle("reader-single", single);
         pageNav.hidden = !single;
         if (single) {
+            pageNav.style.background = getComputedStyle(document.body).backgroundColor;
             showPage();
+            readerContent.scrollIntoView({ block: "start" });
         } else {
             pageImages.forEach(function (image) { image.hidden = false; });
         }
