@@ -2931,7 +2931,7 @@ if (creatorForm) {
                     license: val("cr-license"), ai: val("cr-ai") || "no", source: val("cr-source") || null, cover: coverUrl,
                     approved: false, uploaded_by: uid
                 }, "return=minimal").then(function () {
-                    return sbUser("POST", "chapters", { title_id: slug, number: 1, title: chapterTitle(1, val("cr-chname"), val("cr-chlabel")), pages: urls }, "return=minimal");
+                    return sbUser("POST", "chapters", Object.assign({ title_id: slug, number: 1, title: chapterTitle(1, val("cr-chname"), val("cr-chlabel")), pages: urls }, publishAtOf(document.getElementById("cr-publish"))), "return=minimal");
                 }).catch(function (error) {
                     /* No empty series: if the chapter did not save, remove the series too */
                     return sbUser("DELETE", "titles?id=eq." + slug).catch(function () {}).then(function () { throw error; });
@@ -3116,6 +3116,21 @@ function suggestLabel(chapters) {
     return String(top + 1);
 }
 /* Preview: show the chosen pictures like the reader does, before anything is sent */
+/* Scheduled publishing: a date box value becomes an ISO time, or nothing */
+function publishAtOf(input) {
+    if (!input || !input.value) { return {}; }
+    const when = new Date(input.value);
+    return isNaN(when.getTime()) ? {} : { publish_at: when.toISOString() };
+}
+function niceDate(iso) {
+    return new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+function dateBox() {
+    const box = makeEl("input", "pf-input");
+    box.type = "datetime-local";
+    return box;
+}
+
 function previewBtn(picker) {
     const button = makeEl("button", "page-btn", "Preview pages");
     button.type = "button";
@@ -3386,7 +3401,7 @@ function loadMyUploads() {
     const session = currentSession();
     if (!box || !isSignedIn() || !session || !session.user) { return; }
     Promise.all([
-        sbUser("GET", "titles?uploaded_by=eq." + session.user.id + "&select=id,name,status,genres,approved,views,cover,chapters(id,number,title,pages,approved)&order=added.desc"),
+        sbUser("GET", "titles?uploaded_by=eq." + session.user.id + "&select=id,name,status,genres,approved,views,cover,chapters(id,number,title,pages,approved,publish_at)&order=added.desc"),
         sbUser("GET", "chapter_changes?select=chapter_id,pages").catch(function () { return []; })
     ]).then(function (both) {
         const rows = both[0];
@@ -3431,11 +3446,23 @@ function loadMyUploads() {
             row.chapters.slice().sort(function (a, b) { return a.number - b.number; }).forEach(function (ch) {
                 const line = makeEl("div", "rv-actions");
                 const waiting = changes[ch.id];
-                line.appendChild(makeEl("span", "", ch.title + (ch.approved ? "" : " (waiting)") + (waiting ? " (change waiting)" : "")));
+                const isLater = ch.publish_at && new Date(ch.publish_at) > new Date();
+                line.appendChild(makeEl("span", "", ch.title + (ch.approved ? "" : " (waiting)") + (waiting ? " (change waiting)" : "") + (isLater ? " (goes live " + niceDate(ch.publish_at) + ")" : "")));
                 const panel = makeEl("div", "adm-gbox");
                 panel.hidden = true;
                 line.appendChild(smallBtn("Edit", function () { panel.hidden = !panel.hidden; }));
 
+                panel.appendChild(makeEl("p", "note", "Publish date (optional). Empty means live as soon as it is approved."));
+                const whenEdit = dateBox();
+                if (ch.publish_at) {
+                    const d = new Date(ch.publish_at);
+                    whenEdit.value = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+                }
+                panel.appendChild(whenEdit);
+                panel.appendChild(smallBtn("Save date", function () {
+                    const value = whenEdit.value ? new Date(whenEdit.value).toISOString() : null;
+                    sbUser("PATCH", "chapters?id=eq." + ch.id, { publish_at: value }, "return=minimal").then(function () { showToast(value ? "Date saved." : "Date removed."); loadMyUploads(); }).catch(function (e) { showToast(e.message); });
+                }));
                 panel.appendChild(makeEl("p", "note", "Chapter number"));
                 const numBox = makeEl("input", "pf-input");
                 numBox.type = "number";
@@ -3552,7 +3579,7 @@ function loadMyUploads() {
                 const files = sortedFiles(picker.files);
                 go.disabled = true;
                 uploadPages(session.user.id + "/" + row.id + "/ch-" + next, files, function (n) { msg.textContent = "Uploading page " + n + "..."; }).then(function (urls) {
-                    return sbUser("POST", "chapters", { title_id: row.id, number: next, title: chapterTitle(next, nameBox.value, labelBox.value), pages: urls }, "return=minimal");
+                    return sbUser("POST", "chapters", Object.assign({ title_id: row.id, number: next, title: chapterTitle(next, nameBox.value, labelBox.value), pages: urls }, publishAtOf(whenBox)), "return=minimal");
                 }).then(function () {
                     showToast("Chapter " + next + " sent for approval.");
                     loadMyUploads();
@@ -3563,8 +3590,11 @@ function loadMyUploads() {
             });
             card.appendChild(labelBox);
             card.appendChild(nameBox);
+            const whenBox = dateBox();
             card.appendChild(picker);
             card.appendChild(makeEl("p", "note", "WebP, JPG or PNG. Up to 150 pages and 100 MB in total, and 10 MB per picture."));
+            card.appendChild(makeEl("p", "note", "Publish on a date (optional). Leave it empty to go live as soon as it is approved."));
+            card.appendChild(whenBox);
             card.appendChild(go);
             card.appendChild(previewBtn(picker));
             card.appendChild(msg);
@@ -4883,7 +4913,7 @@ if (document.getElementById("admin-root")) {
             reviewPanel.textContent = "";
             seriesPanel.textContent = "";
             reportsPanel.textContent = "";
-            sbUser("GET", "titles?select=id,name,approved,author,artist,license,ai,source,summary,genres,cover,views,uploaded_by,added,chapters(id,number,title,pages,approved)&order=added.desc").then(function (titles) {
+            sbUser("GET", "titles?select=id,name,approved,author,artist,license,ai,source,summary,genres,cover,views,uploaded_by,added,chapters(id,number,title,pages,approved,publish_at)&order=added.desc").then(function (titles) {
                 const pending = titles.filter(function (t) { return !t.approved; });
                 const approvable = pending.filter(function (t) { return t.chapters.length > 0; });
                 const chapterOnly = titles.filter(function (t) { return t.approved && t.chapters.some(function (c) { return !c.approved; }); });
@@ -5113,7 +5143,7 @@ if (document.getElementById("admin-root")) {
             shown.forEach(function (c) {
                 const waiting = chaptersOnly || !c.approved;
                 const line = makeEl("div", "adm-ch");
-                line.appendChild(makeEl("p", "adm-ch-name", c.title + " · " + (c.pages || []).length + " pages" + (c.approved ? "" : " (waiting)")));
+                line.appendChild(makeEl("p", "adm-ch-name", c.title + " · " + (c.pages || []).length + " pages" + (c.approved ? "" : " (waiting)") + (c.publish_at && new Date(c.publish_at) > new Date() ? " · goes live " + niceDate(c.publish_at) : "")));
                 const btns = makeEl("div", "adm-btns");
                 line.appendChild(btns);
                 const strip = makeEl("div", "admin-strip");
