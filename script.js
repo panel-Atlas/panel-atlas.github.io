@@ -4961,6 +4961,9 @@ if (document.getElementById("admin-root")) {
                     head.appendChild(text);
                     card.appendChild(head);
                     card.appendChild(genreEditor(t));
+                    const delRow = makeEl("div", "adm-btns adm-series-btns");
+                    addSeriesButtons(delRow, t);
+                    card.appendChild(delRow);
                     seriesPanel.appendChild(card);
                 });
                 const changeBox = makeEl("div", "");
