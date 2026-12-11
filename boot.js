@@ -19,6 +19,7 @@
                 released: row.released || "", language: row.language || "",
                 genres: row.genres || [], summary: row.summary || "",
                 license: row.license || "", source: row.source || "", ai: row.ai || "",
+                links: Array.isArray(row.links) ? row.links : [],
                 cover: row.cover || null, uploaded_by: row.uploaded_by || null,
                 added: row.added, updated: row.updated,
                 rating: Number(row.rating) || 0, reviews: row.reviews || 0, views: row.views || 0,

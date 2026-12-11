@@ -2651,6 +2651,22 @@ if (document.getElementById("details-report-btn") && ACTIVE_TITLE) {
     } else {
         sourceBox.textContent = item.source || "Not stated";
     }
+    const linkRow = document.getElementById("d-links-row");
+    const linksBox = document.querySelector('[data-f="i-links"]');
+    const goodLinks = (item.links || []).filter(function (l) { return l && /^https?:\/\//i.test(l.url || ""); });
+    if (linkRow && linksBox && goodLinks.length) {
+        goodLinks.forEach(function (l) {
+            const a = document.createElement("a");
+            a.href = l.url;
+            a.textContent = String(l.label || "Link").slice(0, 30);
+            a.rel = "noopener noreferrer nofollow";
+            a.target = "_blank";
+            a.className = "chip";
+            linksBox.appendChild(a);
+            linksBox.appendChild(document.createTextNode(" "));
+        });
+        linkRow.hidden = false;
+    }
     const cover = document.querySelector('[data-f="cover"]');
     cover.src = item.cover;
     cover.alt = item.name + " cover";
@@ -2847,6 +2863,7 @@ if (creatorForm) {
         else if (pageTotal > MAX_PAGES) { list.push("A chapter can have at most " + MAX_PAGES + " pages."); }
         else if (badFiles(pages, MAX_PAGE_BYTES).length) { list.push("Every page must be WebP, JPG or PNG, up to 10 MB."); }
         else if (totalSize(pages) > MAX_CHAPTER_BYTES) { list.push("A chapter can be 100 MB in total. Yours is " + Math.round(totalSize(pages) / 1048576) + " MB."); }
+        if (creatorLinks().some(function (l) { return !/^https:\/\/\S+\.\S+/i.test(l.url); })) { list.push("Creator links must start with https://"); }
         if (!document.getElementById("cr-rights").checked) { list.push("Confirm that you own this work or have permission."); }
         problems.textContent = "";
         if (uploadError) { list.unshift(uploadError); }
@@ -2911,12 +2928,13 @@ if (creatorForm) {
                 approved: false, uploaded_by: uid
             };
         };
+        const withLinks = function (row) { const l = creatorLinks(); if (l.length) { row.links = l; } return row; };
         shrinkImage(cover, 700, 1024 * 1024).then(function (small) {
             return uploadToStorage(uid + "/" + slug + "/cover" + fileExt(small), small);
         }).then(function (coverUrl) {
             progress(1, total);
             if (zipFile) {
-                return sbUser("POST", "titles", titleRow(coverUrl), "return=minimal").then(function () {
+                return sbUser("POST", "titles", withLinks(titleRow(coverUrl)), "return=minimal").then(function () {
                     return uploadZipChapters(zipFile, uid, slug, formPlan, function (t) { submit.textContent = t; });
                 }).catch(function (error) {
                     error.message = error.message + " The series was created. Open My uploads and pick the same ZIP again to continue. Finished chapters are skipped.";
@@ -2924,13 +2942,13 @@ if (creatorForm) {
                 });
             }
             return uploadPages(uid + "/" + slug + "/ch-1", pages, function (n) { progress(n + 1, total); }).then(function (urls) {
-                return sbUser("POST", "titles", {
+                return sbUser("POST", "titles", withLinks({
                     id: slug, name: val("cr-title"), type: val("cr-type"), status: val("cr-status"),
                     author: who, artist: needsArtist ? val("cr-artist") : who,
                     released: String(new Date().getFullYear()), genres: Array.from(chosen), summary: val("cr-summary"),
                     license: val("cr-license"), ai: val("cr-ai") || "no", source: val("cr-source") || null, cover: coverUrl,
                     approved: false, uploaded_by: uid
-                }, "return=minimal").then(function () {
+                }), "return=minimal").then(function () {
                     return sbUser("POST", "chapters", Object.assign({ title_id: slug, number: 1, title: chapterTitle(1, val("cr-chname"), val("cr-chlabel")), pages: urls }, publishAtOf(document.getElementById("cr-publish"))), "return=minimal");
                 }).catch(function (error) {
                     /* No empty series: if the chapter did not save, remove the series too */
@@ -3666,6 +3684,44 @@ function loadMyUploads() {
     }).catch(function () {});
 }
 if (document.getElementById("cr-mine")) { loadMyUploads(); }
+/* Creator links: fixed slots plus one custom link */
+const CREATOR_LINK_SLOTS = ["Instagram", "X", "Patreon or Ko-fi", "YouTube", "Website"];
+function creatorLinkInputs() { return Array.from(document.querySelectorAll("#cr-links .cr-link-url")); }
+(function () {
+    const holder = document.getElementById("cr-links");
+    if (!holder) { return; }
+    CREATOR_LINK_SLOTS.forEach(function (label) {
+        const input = makeEl("input", "pf-input cr-link-url");
+        input.type = "url";
+        input.placeholder = label + " link (https://...)";
+        input.dataset.label = label;
+        input.autocomplete = "off";
+        holder.appendChild(input);
+    });
+    const name = makeEl("input", "pf-input cr-link-name");
+    name.type = "text";
+    name.maxLength = 30;
+    name.placeholder = "Other link name (for example Shop)";
+    const url = makeEl("input", "pf-input cr-link-url cr-link-custom");
+    url.type = "url";
+    url.placeholder = "Other link (https://...)";
+    holder.appendChild(name);
+    holder.appendChild(url);
+})();
+function creatorLinks() {
+    const out = [];
+    creatorLinkInputs().forEach(function (input) {
+        const value = input.value.trim();
+        if (!value) { return; }
+        let label = input.dataset.label;
+        if (input.classList.contains("cr-link-custom")) {
+            const nameBox = document.querySelector("#cr-links .cr-link-name");
+            label = (nameBox && nameBox.value.trim()) || "Link";
+        }
+        out.push({ label: label, url: value.slice(0, 300) });
+    });
+    return out;
+}
 const crPreview = document.getElementById("cr-preview");
 if (crPreview) { crPreview.addEventListener("click", function () { previewPages(document.getElementById("cr-pages").files); }); }
 
