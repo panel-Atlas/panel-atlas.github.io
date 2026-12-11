@@ -2932,6 +2932,9 @@ if (creatorForm) {
                     approved: false, uploaded_by: uid
                 }, "return=minimal").then(function () {
                     return sbUser("POST", "chapters", { title_id: slug, number: 1, title: chapterTitle(1, val("cr-chname"), val("cr-chlabel")), pages: urls }, "return=minimal");
+                }).catch(function (error) {
+                    /* No empty series: if the chapter did not save, remove the series too */
+                    return sbUser("DELETE", "titles?id=eq." + slug).catch(function () {}).then(function () { throw error; });
                 });
             });
         }).then(function () {
@@ -4840,15 +4843,16 @@ if (document.getElementById("admin-root")) {
             reportsPanel.textContent = "";
             sbUser("GET", "titles?select=id,name,approved,author,artist,license,ai,source,summary,genres,cover,views,uploaded_by,added,chapters(id,number,title,pages,approved)&order=added.desc").then(function (titles) {
                 const pending = titles.filter(function (t) { return !t.approved; });
+                const approvable = pending.filter(function (t) { return t.chapters.length > 0; });
                 const chapterOnly = titles.filter(function (t) { return t.approved && t.chapters.some(function (c) { return !c.approved; }); });
                 reviewPanel.appendChild(makeEl("h3", "", "Waiting series (" + pending.length + ")"));
                 if (!pending.length) { reviewPanel.appendChild(makeEl("p", "note", "Nothing is waiting.")); }
-                if (pending.length > 1) {
-                    reviewPanel.appendChild(smallBtn("Approve all " + pending.length + " series", function () {
-                        if (!window.confirm("Approve all " + pending.length + " waiting series and their chapters?")) { return; }
-                        sbUser("PATCH", "chapters?title_id=in." + encodeURIComponent(idList(pending)), { approved: true })
-                            .then(function () { return sbUser("PATCH", "titles?id=in." + encodeURIComponent(idList(pending)), { approved: true, updated: new Date().toISOString().slice(0, 10) }); })
-                            .then(function () { return Promise.all(pending.map(function (t) { return tellCreator(t.uploaded_by, "Your series \"" + t.name + "\" was approved and is now live."); })); })
+                if (approvable.length > 1) {
+                    reviewPanel.appendChild(smallBtn("Approve all " + approvable.length + " series", function () {
+                        if (!window.confirm("Approve all " + approvable.length + " waiting series and their chapters? Series with 0 chapters are skipped.")) { return; }
+                        sbUser("PATCH", "chapters?title_id=in." + encodeURIComponent(idList(approvable)), { approved: true })
+                            .then(function () { return sbUser("PATCH", "titles?id=in." + encodeURIComponent(idList(approvable)), { approved: true, updated: new Date().toISOString().slice(0, 10) }); })
+                            .then(function () { return Promise.all(approvable.map(function (t) { return tellCreator(t.uploaded_by, "Your series \"" + t.name + "\" was approved and is now live."); })); })
                             .then(load).catch(function (e) { showToast(e.message); });
                     }));
                 }
@@ -4978,6 +4982,18 @@ if (document.getElementById("admin-root")) {
             }));
         }
         function addSeriesButtons(where, t) {
+            if (!t.chapters.length) {
+                /* A series with no chapters: delete it with one confirmation. No reason and no notification are needed. */
+                where.appendChild(makeEl("p", "note", "This series has 0 chapters, so it cannot be approved."));
+                where.appendChild(badBtn("Delete (0 chapters)", function () {
+                    if (!window.confirm("Delete \"" + t.name + "\"? It has no chapters.")) { return; }
+                    deleteStoredFiles([t.cover]).catch(function () {})
+                        .then(function () { return sbUser("DELETE", "titles?id=eq." + t.id); })
+                        .then(function () { showToast("Series deleted."); })
+                        .then(load).catch(function (e) { showToast(e.message); });
+                }));
+                return;
+            }
             if (t.approved) {
                 /* A live series: the owner can remove it. Two confirmations, then a reason the creator will read. */
                 where.appendChild(badBtn("Delete series", function () {
