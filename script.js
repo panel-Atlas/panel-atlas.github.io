@@ -2438,9 +2438,23 @@ if (document.getElementById("reader-bar") && readerContent && ACTIVE_TITLE && AC
         if (name === "theme") {
             chooseMenuTheme(button.dataset.value);
         } else {
+            const oldType = getSettings().readerType;
+            let keepIndex = -1;
+            if (name === "readerType" && oldType !== "single" && button.dataset.value === "single") {
+                /* Going to Page mode: start on the page that is on screen now */
+                const mid = window.innerHeight / 2;
+                keepIndex = pageImages.findIndex(function (image) { return image.getBoundingClientRect().bottom > mid; });
+                if (keepIndex < 0) { keepIndex = pageImages.length - 1; }
+            }
             saveReaderSetting(name, button.dataset.value);
             if (name === "readerType") {
+                if (keepIndex >= 0) { pageIndex = keepIndex; rememberPage(); }
                 applyReaderType();
+                if (oldType === "single" && button.dataset.value !== "single") {
+                    /* Leaving Page mode: scroll to the page you were on */
+                    const here = pageImages[pageIndex];
+                    if (here) { window.scrollTo(0, Math.max(0, Math.round(here.getBoundingClientRect().top + window.scrollY - 70))); }
+                }
             } else if (name === "width") {
                 window.applyReaderWidth();
             }
