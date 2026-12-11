@@ -3115,6 +3115,44 @@ function suggestLabel(chapters) {
     });
     return String(top + 1);
 }
+/* Preview: show the chosen pictures like the reader does, before anything is sent */
+function previewBtn(picker) {
+    const button = makeEl("button", "page-btn", "Preview pages");
+    button.type = "button";
+    button.addEventListener("click", function () { previewPages(picker.files); });
+    return button;
+}
+function previewPages(files) {
+    const list = sortedFiles(files).filter(function (f) { return ["image/webp", "image/jpeg", "image/png"].indexOf(f.type) >= 0; });
+    if (!list.length) { showToast("Add some pages first."); return; }
+    const urls = [];
+    const box = makeEl("div", "preview-box");
+    const bar = makeEl("div", "preview-bar");
+    bar.appendChild(makeEl("span", "", "Preview: " + list.length + " files, nothing is sent"));
+    const close = makeEl("button", "page-btn", "Close");
+    close.type = "button";
+    bar.appendChild(close);
+    const strip = makeEl("div", "preview-strip");
+    list.forEach(function (file) {
+        const url = URL.createObjectURL(file);
+        urls.push(url);
+        const img = document.createElement("img");
+        img.src = url;
+        img.alt = file.name;
+        img.className = "reader-img";
+        strip.appendChild(img);
+    });
+    box.appendChild(bar);
+    box.appendChild(strip);
+    document.body.appendChild(box);
+    document.body.classList.add("preview-open");
+    close.addEventListener("click", function () {
+        urls.forEach(function (u) { URL.revokeObjectURL(u); });
+        box.remove();
+        document.body.classList.remove("preview-open");
+    });
+}
+
 function sortedFiles(list) {
     return Array.from(list).sort(function (a, b) { return a.name.localeCompare(b.name, undefined, { numeric: true }); });
 }
@@ -3461,6 +3499,7 @@ function loadMyUploads() {
                 panel.appendChild(newPicker);
                 panel.appendChild(newRules);
                 panel.appendChild(newGo);
+                panel.appendChild(previewBtn(newPicker));
                 panel.appendChild(newMsg);
                 if (waiting) {
                     panel.appendChild(smallBtn("Cancel the waiting change", function () {
@@ -3527,6 +3566,7 @@ function loadMyUploads() {
             card.appendChild(picker);
             card.appendChild(makeEl("p", "note", "WebP, JPG or PNG. Up to 150 pages and 100 MB in total, and 10 MB per picture."));
             card.appendChild(go);
+            card.appendChild(previewBtn(picker));
             card.appendChild(msg);
 
             /* add many chapters from a ZIP */
@@ -3596,6 +3636,8 @@ function loadMyUploads() {
     }).catch(function () {});
 }
 if (document.getElementById("cr-mine")) { loadMyUploads(); }
+const crPreview = document.getElementById("cr-preview");
+if (crPreview) { crPreview.addEventListener("click", function () { previewPages(document.getElementById("cr-pages").files); }); }
 
 /* Letter counters under the title and summary boxes */
 ["cr-title", "cr-summary"].forEach(function (id) {
