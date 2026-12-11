@@ -5101,7 +5101,7 @@ if (document.getElementById("admin-root")) {
                 card.appendChild(line);
                 card.appendChild(strip);
             });
-            if (!chaptersOnly) {
+            {
                 const actions = makeEl("div", "adm-btns adm-series-btns");
                 addSeriesButtons(actions, t);
                 card.appendChild(actions);
