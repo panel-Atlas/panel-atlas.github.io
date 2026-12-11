@@ -775,7 +775,7 @@ function loadData(key, fallback) {
 }
 
 var dataSyncTimer = null;
-const ACCOUNT_KEYS = ["mp_history", "mp_stats", "mp_progress", "mp_lib_meta", "mp_folders"];
+const ACCOUNT_KEYS = ["mp_history", "mp_stats", "mp_progress", "mp_lib_meta", "mp_folders", "mp_profile", "mp_creator_tag"];
 function saveData(key, value) {
     try {
         localStorage.setItem(key, JSON.stringify(value));
@@ -1910,7 +1910,7 @@ if (profileForm) {
     profileForm.addEventListener("submit", function (event) {
         event.preventDefault();
         const old = loadData("mp_profile", {});
-        saveData("mp_profile", { name: nameInput.value.trim(), bio: "", joined: old.joined || new Date().toISOString() });
+        saveData("mp_profile", { name: nameInput.value.trim(), bio: "", joined: old.joined || new Date().toISOString(), t: Date.now() });
         if (typeof pushProfileName === "function") { pushProfileName(); }
         showToast("Saved.");
         showProfile();
@@ -3578,6 +3578,7 @@ function clearSession() {
         ACCOUNT_KEYS.forEach(function (key) { localStorage.removeItem(key); });
         localStorage.removeItem("mp_author");
         localStorage.removeItem("mp_levels_pushed");
+        localStorage.removeItem("mp_name_pushed");
     } catch (error) {}
 }
 function currentSession() {
@@ -3633,12 +3634,21 @@ if (authForm) {
         request.then(function (data) {
             if (data.access_token && data.user) {
                 saveSession(data);
-                const profile = loadData("mp_profile", {});
-                if (!profile.name) {
-                    profile.name = email.split("@")[0].slice(0, 24);
-                    saveData("mp_profile", profile);
-                }
-                window.location.reload();
+                /* Bring your saved name back from your account. Only use the email name when there is none. */
+                const finish = function () { window.location.reload(); };
+                sbUser("GET", "user_data?select=data").then(function (rows) {
+                    return (rows && rows[0] && rows[0].data) || {};
+                }).catch(function () { return {}; }).then(function (saved) {
+                    const profile = (saved.mp_profile && saved.mp_profile.name) ? saved.mp_profile : loadData("mp_profile", {});
+                    if (profile.name) { saveData("mp_profile", profile); return null; }
+                    return sbUser("GET", "profiles?id=eq." + data.user.id + "&select=username").then(function (rows) {
+                        profile.name = ((rows && rows[0] && rows[0].username) || email.split("@")[0]).slice(0, 24);
+                        saveData("mp_profile", profile);
+                    }).catch(function () {
+                        profile.name = email.split("@")[0].slice(0, 24);
+                        saveData("mp_profile", profile);
+                    });
+                }).then(finish, finish);
             } else {
                 authMsg.textContent = "Account made. Check your email to confirm it, then log in.";
                 authSubmit.disabled = false;
@@ -4273,7 +4283,8 @@ function pushProfileName() {
 
 /* The creator tag is optional: you can hide it in Profile, Creator */
 function creatorTagShown() {
-    return loadData("mp_creator_tag", true) !== false;
+    const saved = loadData("mp_creator_tag", true);
+    return saved && typeof saved === "object" ? saved.v !== false : saved !== false;
 }
 /* Send your level, creator level and reading totals to your account so your public profile can show them */
 function pushLevels() {
@@ -4302,7 +4313,7 @@ loadNotices();
     if (!box) { return; }
     box.checked = creatorTagShown();
     box.addEventListener("change", function () {
-        saveData("mp_creator_tag", box.checked);
+        saveData("mp_creator_tag", { v: box.checked, t: Date.now() });
         pushLevels();
         showToast(box.checked ? "Creator tag is shown." : "Creator tag is hidden.");
     });
@@ -4358,13 +4369,20 @@ function mergeAccountData(server, local) {
     const folders = (server.mp_folders || []).slice();
     (local.mp_folders || []).forEach(function (f) { if (!folders.some(function (g) { return g.id === f.id; })) { folders.push(f); } });
     out.mp_folders = folders.slice(0, 3);
+    /* name and creator tag: the one saved most recently wins */
+    const newest = function (a, b) { return (Number(b && b.t) || 0) >= (Number(a && a.t) || 0) ? b : a; };
+    out.mp_profile = newest(server.mp_profile || {}, local.mp_profile || {});
+    if (!out.mp_profile || !Object.keys(out.mp_profile).length) { out.mp_profile = server.mp_profile || local.mp_profile || {}; }
+    const tagOf = function (v) { return v && typeof v === "object" ? v : (typeof v === "boolean" ? { v: v, t: 0 } : null); };
+    const st = tagOf(server.mp_creator_tag), lt = tagOf(local.mp_creator_tag);
+    out.mp_creator_tag = st && lt ? newest(st, lt) : (lt || st || null);
     return out;
 }
 
 function localAccountData() {
     const out = {};
     ACCOUNT_KEYS.forEach(function (key) {
-        const fallback = key === "mp_folders" ? [] : (key === "mp_stats" ? { seconds: 0, read: [], days: {} } : {});
+        const fallback = key === "mp_folders" ? [] : (key === "mp_stats" ? { seconds: 0, read: [], days: {} } : (key === "mp_creator_tag" ? null : {}));
         out[key] = loadData(key, fallback);
     });
     return out;
