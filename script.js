@@ -802,7 +802,7 @@ function getSettings() {
         remember: saved.remember !== false,
         width: saved.width === "medium" ? "medium" : "full",
         theme: ["grey", "dark", "light", "system"].includes(saved.theme) ? saved.theme : (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").media !== "not all" ? "system" : "light"),
-        readerType: saved.readerType === "single" ? "single" : "infinite",
+        readerType: saved.readerType === "single" ? "single" : (saved.readerType === "chapter" ? "chapter" : "infinite"),
         accent: ["blue", "green", "purple", "red", "orange"].includes(saved.accent) ? saved.accent : ""
     };
 }
@@ -1256,7 +1256,7 @@ if (readerContent && ACTIVE_TITLE && ACTIVE_CHAPTER) {
             const saved = loadData("mp_progress", {})[chapterKey];
             /* A saved spot near the very end means the chapter was finished: start from the top */
             const room = document.documentElement.scrollHeight - window.innerHeight;
-            if (saved > 0 && getSettings().readerType === "infinite" && saved < room * 0.9) {
+            if (saved > 0 && getSettings().readerType !== "single" && saved < room * 0.9) {
                 window.scrollTo(0, saved);
             }
         });
@@ -1264,7 +1264,7 @@ if (readerContent && ACTIVE_TITLE && ACTIVE_CHAPTER) {
 
     let timer = null;
     window.addEventListener("scroll", function () {
-        if (!getSettings().remember || getSettings().readerType !== "infinite") {
+        if (!getSettings().remember || getSettings().readerType === "single") {
             return;
         }
         clearTimeout(timer);
@@ -2316,7 +2316,7 @@ if (document.getElementById("reader-bar") && readerContent && ACTIVE_TITLE && AC
         if (target >= 0 && target < pageImages.length) {
             pageIndex = target;
             showPage();
-            readerContent.scrollIntoView({ block: "start" });
+            window.scrollTo(0, 0);
         } else {
             const link = chapterLink(step < 0 ? "rp-prev" : "rp-next");
             if (link) {
