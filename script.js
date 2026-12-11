@@ -3594,10 +3594,21 @@ function loadMyUploads() {
 }
 if (document.getElementById("cr-mine")) { loadMyUploads(); }
 
+/* Letter counters under the title and summary boxes */
+["cr-title", "cr-summary"].forEach(function (id) {
+    const box = document.getElementById(id);
+    if (!box) { return; }
+    const counter = makeEl("p", "note char-count");
+    const update = function () { counter.textContent = box.value.length + " / " + box.maxLength; };
+    box.insertAdjacentElement("afterend", counter);
+    box.addEventListener("input", update);
+    update();
+});
+
 /* ---------- Sign up, log in and log out (Supabase Auth) ---------- */
-function authRequest(path, body, token) {
+function authRequest(path, body, token, method) {
     return fetch(window.SUPABASE.url + "/auth/v1/" + path, {
-        method: "POST",
+        method: method || "POST",
         headers: {
             apikey: window.SUPABASE.key,
             "Content-Type": "application/json",
@@ -3673,7 +3684,14 @@ if (authForm) {
             authSubmit.textContent = mode === "login" ? "Log in" : "Create account";
             passwordBox.autocomplete = mode === "login" ? "current-password" : "new-password";
             authMsg.textContent = "";
+            document.getElementById("auth-confirm-box").hidden = mode === "login";
         });
+    });
+    const showBox = document.getElementById("auth-show");
+    showBox.addEventListener("change", function () {
+        const type = showBox.checked ? "text" : "password";
+        passwordBox.type = type;
+        document.getElementById("auth-password2").type = type;
     });
 
     authForm.addEventListener("submit", function (event) {
@@ -3682,6 +3700,7 @@ if (authForm) {
         const password = passwordBox.value;
         if (!/^\S+@\S+\.\S+$/.test(email)) { authMsg.textContent = "Type a real email address."; return; }
         if (password.length < 6) { authMsg.textContent = "The password needs at least 6 letters."; return; }
+        if (mode === "signup" && document.getElementById("auth-password2").value !== password) { authMsg.textContent = "The two passwords are not the same."; return; }
         authSubmit.disabled = true;
         authMsg.textContent = "Please wait...";
         const request = mode === "login"
@@ -3712,6 +3731,35 @@ if (authForm) {
         }, function (error) {
             authMsg.textContent = error.message;
             authSubmit.disabled = false;
+        });
+    });
+
+    const pwForm = document.getElementById("pw-form");
+    const pwMsg = document.getElementById("pw-msg");
+    const pwShow = document.getElementById("pw-show");
+    pwShow.addEventListener("change", function () {
+        document.getElementById("pw-new").type = document.getElementById("pw-new2").type = pwShow.checked ? "text" : "password";
+    });
+    pwForm.addEventListener("submit", function (event) {
+        event.preventDefault();
+        const first = document.getElementById("pw-new").value;
+        const session = currentSession();
+        if (!session) { pwMsg.textContent = "Log in first."; return; }
+        if (first.length < 6) { pwMsg.textContent = "The password needs at least 6 letters."; return; }
+        if (first !== document.getElementById("pw-new2").value) { pwMsg.textContent = "The two passwords are not the same."; return; }
+        pwMsg.textContent = "Please wait...";
+        const send = function (token) { return authRequest("user", { password: first }, token, "PUT"); };
+        send(session.access_token).catch(function (error) {
+            if (!/jwt|expired|token/i.test(error.message)) { throw error; }
+            return authRequest("token?grant_type=refresh_token", { refresh_token: session.refresh_token }).then(function (data) {
+                saveSession(data);
+                return send(data.access_token);
+            });
+        }).then(function () {
+            pwForm.reset();
+            pwMsg.textContent = "Password changed.";
+        }, function (error) {
+            pwMsg.textContent = error.message;
         });
     });
 
