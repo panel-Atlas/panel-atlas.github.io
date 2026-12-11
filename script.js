@@ -2852,7 +2852,7 @@ if (creatorForm) {
         const pages = document.getElementById("cr-pages").files;
         const zipFiles = document.getElementById("cr-zip").files;
         if (zipFiles.length) {
-            if (pages.length) { list.push("Use either the pages above or the ZIP, not both."); }
+            if (pages.length) { list.push("Use pictures or a ZIP, not both."); }
             else if (!zipReady) { list.push("Reading the ZIP..."); }
             else if (!formPlan.length) { list.push("No pictures found in this ZIP."); }
         }
@@ -2894,6 +2894,26 @@ if (creatorForm) {
             note.textContent = formPlan.length + " chapters found in the ZIP (" + formPlan.map(function (c) { return c.files.length; }).join(", ") + " pictures).";
             check();
         }).catch(function (e) { zipReady = true; note.textContent = e.message; check(); });
+    });
+    /* One upload box: pictures go to the pages list, a ZIP goes to the ZIP list */
+    document.getElementById("cr-any").addEventListener("change", function () {
+        const all = Array.from(this.files);
+        const zips = all.filter(function (f) { return /\.zip$/i.test(f.name); });
+        const pics = all.filter(function (f) { return !/\.zip$/i.test(f.name); });
+        const pagesDt = new DataTransfer();
+        const zipDt = new DataTransfer();
+        if (zips.length && pics.length) {
+            showToast("Pick pictures or one ZIP, not both.");
+            this.value = "";
+        } else {
+            pics.forEach(function (f) { pagesDt.items.add(f); });
+            if (zips[0]) { zipDt.items.add(zips[0]); }
+            if (zips.length > 1) { showToast("Only the first ZIP is used."); }
+        }
+        document.getElementById("cr-pages").files = pagesDt.files;
+        document.getElementById("cr-zip").files = zipDt.files;
+        document.getElementById("cr-pages").dispatchEvent(new Event("change"));
+        document.getElementById("cr-zip").dispatchEvent(new Event("change"));
     });
     let pieceTotal = null;
     document.getElementById("cr-pages").addEventListener("change", function () {
