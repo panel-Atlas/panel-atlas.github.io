@@ -1251,15 +1251,22 @@ if (readerContent && ACTIVE_TITLE && ACTIVE_CHAPTER) {
     };
     window.applyReaderWidth();
 
-    if (getSettings().remember) {
-        window.addEventListener("load", function () {
+    /* Go back to where you stopped. This runs now (not on the load event, which may already be over) and waits for the pictures to get their size. */
+    if (getSettings().remember && getSettings().readerType !== "single") {
+        (function () {
             const saved = loadData("mp_progress", {})[chapterKey];
-            /* A saved spot near the very end means the chapter was finished: start from the top */
-            const room = document.documentElement.scrollHeight - window.innerHeight;
-            if (saved > 0 && getSettings().readerType !== "single" && saved < room * 0.9) {
-                window.scrollTo(0, saved);
+            if (!(saved > 0)) { return; }
+            const pictures = Array.from(readerContent.querySelectorAll(".reader-img"));
+            let tries = 0;
+            function attempt() {
+                tries += 1;
+                if (pictures.some(function (p) { return !p.complete; }) && tries < 40) { setTimeout(attempt, 150); return; }
+                /* A saved spot near the very end means the chapter was finished: start from the top */
+                const room = document.documentElement.scrollHeight - window.innerHeight;
+                if (saved < room * 0.9) { window.scrollTo(0, saved); }
             }
-        });
+            attempt();
+        })();
     }
 
     let timer = null;
@@ -2311,10 +2318,19 @@ if (document.getElementById("reader-bar") && readerContent && ACTIVE_TITLE && AC
         pnNext.disabled = pageIndex === pageImages.length - 1 && !nextChapter;
     }
 
+    const pageKey = ACTIVE_TITLE.id + "-ch" + ACTIVE_CHAPTER.number + ":page";
+    function rememberPage() {
+        if (!getSettings().remember) { return; }
+        const progress = loadData("mp_progress", {});
+        /* Stopping on the last page counts as finished, so the next visit starts at page 1 */
+        progress[pageKey] = pageIndex < pageImages.length - 1 ? pageIndex : 0;
+        saveData("mp_progress", progress);
+    }
     function goPage(step) {
         const target = pageIndex + step;
         if (target >= 0 && target < pageImages.length) {
             pageIndex = target;
+            rememberPage();
             showPage();
             window.scrollTo(0, 0);
         } else {
@@ -2353,6 +2369,10 @@ if (document.getElementById("reader-bar") && readerContent && ACTIVE_TITLE && AC
         } else {
             pageImages.forEach(function (image) { image.hidden = false; });
         }
+    }
+    if (getSettings().readerType === "single" && getSettings().remember) {
+        const savedPage = Number(loadData("mp_progress", {})[pageKey]) || 0;
+        if (savedPage > 0 && savedPage < pageImages.length) { pageIndex = savedPage; }
     }
     applyReaderType();
 
