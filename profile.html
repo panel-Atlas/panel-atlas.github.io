@@ -13,18 +13,18 @@
     <meta property="og:image" content="https://panel-atlas.github.io/og-image.jpg">
     <meta name="twitter:card" content="summary_large_image">
     <meta name="robots" content="noindex">
-  <link rel="icon" href="favicon.svg?v=20261211f" type="image/svg+xml">
-  <link rel="icon" href="favicon-32.png?v=20261211f" sizes="32x32" type="image/png">
-  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=20261211f">
-  <link rel="stylesheet" href="style.css?v=20261211f">
-  <script src="theme.js?v=20261211f"></script>
+  <link rel="icon" href="favicon.svg?v=20261212a" type="image/svg+xml">
+  <link rel="icon" href="favicon-32.png?v=20261212a" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png?v=20261212a">
+  <link rel="stylesheet" href="style.css?v=20261212a">
+  <script src="theme.js?v=20261212a"></script>
 </head>
 
 <body>
 
 <header>
   <button id="header_btn" aria-label="Open menu"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
-  <a href="index.html" class="brand"><img src="favicon.svg?v=20261211f" alt="" class="brand-logo" width="26" height="26"><h1>Panel Atlas</h1></a>
+  <a href="index.html" class="brand"><img src="favicon.svg?v=20261212a" alt="" class="brand-logo" width="26" height="26"><h1>Panel Atlas</h1></a>
 <div class="right-buttons">
   <button id="search-btn" aria-label="Search"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
   <button id="notification-btn" aria-label="Notifications"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0112 0c0 6 2 7 2 7H4s2-1 2-7z"/><path d="M10 20a2 2 0 004 0"/></svg></button>
@@ -95,7 +95,7 @@
     <h3 class="pf-heading">Upload rules</h3>
     <ul class="pf-list">
       <li>Only upload work you own, or have permission to share, or that is free to reuse.</li>
-      <li>Every chapter needs <b>up to 80 pages</b>. A minimum number of pages may come back later.</li>
+      <li>Every chapter needs <b>up to 150 pages</b> and <b>100 MB in total</b>. Tall strips are cut into pages for you.</li>
       <li>Pictures must be WebP, JPG or PNG. Pages up to <b>10 MB</b> each. We shrink them to WebP for you, so they take less space.</li>
       <li>Every upload is checked by us before it goes live.</li>
       <li>You earn Creator XP from views on your work. See the Perks tab.</li>
@@ -170,18 +170,20 @@
 
       <label class="pf-label" for="cr-cover">Cover image</label>
       <input type="file" id="cr-cover" class="pf-input" accept="image/webp,image/jpeg,image/png">
+      <p class="note">WebP, JPG or PNG. Up to 10 MB. A tall or vertical picture works best.</p>
 
       <span class="pf-label">Chapter 1</span>
       <label class="pf-label" for="cr-chlabel">Label readers see (optional: Prologue, 1.1, Extra...)</label>
       <input type="text" id="cr-chlabel" class="pf-input" maxlength="30" placeholder="Leave empty for Chapter 1" autocomplete="off">
       <label class="pf-label" for="cr-chname">Chapter 1 name (optional)</label>
       <input type="text" id="cr-chname" class="pf-input" maxlength="80" placeholder="For example: The Potion of Flight" autocomplete="off">
-      <label class="pf-label" for="cr-pages">Pages (up to 80 pages, in reading order)</label>
+      <label class="pf-label" for="cr-pages">Pages (in reading order)</label>
       <input type="file" id="cr-pages" class="pf-input" accept="image/webp,image/jpeg,image/png" multiple>
+      <p class="note">WebP, JPG or PNG. Up to 150 pages and 100 MB per chapter, and 10 MB per picture. Tall strips are cut into pages for you.</p>
       <p class="note" id="cr-page-count">0 pages added</p>
       <label class="pf-label" for="cr-zip">Or upload many chapters at once with a ZIP (leave the pages above empty)</label>
       <input type="file" id="cr-zip" class="pf-input" accept=".zip,application/zip">
-      <p class="note">One folder per chapter. The folder names set the order. A folder with more than 60 pictures is split into parts. Chapter name above is not used for a ZIP.</p>
+      <p class="note">One folder per chapter. The folder names set the order. A folder with more than 150 pictures is split into parts. Same limits: WebP, JPG or PNG, 10 MB each. Chapter name above is not used for a ZIP.</p>
       <p class="note" id="cr-zip-note"></p>
 
       <label class="pf-check"><input type="checkbox" id="cr-rights"> I own this work or have permission to upload it, and I follow the <a href="rules.html">rules</a> and the <a href="terms.html">terms</a>.</label>
@@ -333,9 +335,9 @@
     <a href="takedown.html">Report a work</a>
 </footer>
 
-<script src="titles.js?v=20261211f"></script>
-<script src="supabase.js?v=20261211f"></script>
-<script src="boot.js?v=20261211f"></script>
+<script src="titles.js?v=20261212a"></script>
+<script src="supabase.js?v=20261212a"></script>
+<script src="boot.js?v=20261212a"></script>
 
 </body>
 </html>

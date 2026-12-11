@@ -2789,7 +2789,9 @@ if (new URLSearchParams(window.location.search).get("sbtest") && window.sbGet) {
 const creatorForm = document.getElementById("cr-form");
 if (creatorForm) {
     const MIN_PAGES = 1; /* the 10-page minimum is switched off for now */
-    const MAX_PAGES = 80;
+    const MAX_PAGES = 150;
+    const MAX_CHAPTER_BYTES = 100 * 1024 * 1024; /* all pictures of one chapter together */
+    function totalSize(files) { return Array.from(files).reduce(function (sum, f) { return sum + f.size; }, 0); }
     const MAX_PAGE_BYTES = 10 * 1024 * 1024; /* before we shrink it */
     const MAX_COVER_BYTES = 10 * 1024 * 1024;
     const OK_TYPES = ["image/webp", "image/jpeg", "image/png"];
@@ -2844,6 +2846,7 @@ if (creatorForm) {
         else if (pageTotal < MIN_PAGES) { list.push("Chapter 1 needs at least " + MIN_PAGES + " pages (you have " + pageTotal + ")."); }
         else if (pageTotal > MAX_PAGES) { list.push("A chapter can have at most " + MAX_PAGES + " pages."); }
         else if (badFiles(pages, MAX_PAGE_BYTES).length) { list.push("Every page must be WebP, JPG or PNG, up to 10 MB."); }
+        else if (totalSize(pages) > MAX_CHAPTER_BYTES) { list.push("A chapter can be 100 MB in total. Yours is " + Math.round(totalSize(pages) / 1048576) + " MB."); }
         if (!document.getElementById("cr-rights").checked) { list.push("Confirm that you own this work or have permission."); }
         problems.textContent = "";
         if (uploadError) { list.unshift(uploadError); }
@@ -3241,11 +3244,11 @@ function planZip(entries, existing) {
         const m = folder.match(/^\s*(?:chapter|episode|ep|ch|c)?[\s._-]*(\d+)[\s._:)-]*(.*)$/i);
         return { folder: folder, number: m ? Number(m[1]) : 0, name: m ? m[2].replace(/[_]+/g, " ").trim() : folder.replace(/[_]+/g, " ").trim(), files: groups[folder].sort(function (a, b) { return a.name.localeCompare(b.name, undefined, { numeric: true }); }) };
     });
-    /* A folder with more than 60 pictures is split into parts of about 40 pages (a chapter can have 80 pages at most) */
+    /* A folder with more than 60 pictures is split into parts of about 100 pages (a chapter can have 150 pages at most) */
     const split = [];
     plan.forEach(function (c) {
-        if (c.files.length <= 60) { split.push(c); return; }
-        const parts = Math.ceil(c.files.length / 40);
+        if (c.files.length <= 150) { split.push(c); return; }
+        const parts = Math.ceil(c.files.length / 100);
         const size = Math.ceil(c.files.length / parts);
         const label = c.name || c.folder || "Chapter";
         for (let k = 0; k < parts; k++) {
@@ -3281,7 +3284,7 @@ function uploadZipChapters(zf, uid, titleId, todo, setMsg) {
                 });
             })).then(function (files) {
                 return countPieces(files).then(function (n) {
-                    if (n > 80) { throw new Error("Chapter " + c.number + " has " + n + " pages. At most 80."); }
+                    if (n > 150) { throw new Error("Chapter " + c.number + " has " + n + " pages. At most 150."); }
                     return uploadPages(uid + "/" + titleId + "/ch-" + c.number, files, function (k) { setMsg(label + ": page " + k + "..."); });
                 });
             }).then(function (urls) {
@@ -3427,14 +3430,15 @@ function loadMyUploads() {
                 newGo.type = "button";
                 newGo.disabled = true;
                 const newMsg = makeEl("p", "note");
+                const newRules = makeEl("p", "note", "WebP, JPG or PNG. Up to 150 pages and 100 MB in total, and 10 MB per picture.");
                 newPicker.addEventListener("change", function () {
                     const files = Array.from(newPicker.files);
                     const bad = files.filter(function (f) { return ["image/webp", "image/jpeg", "image/png"].indexOf(f.type) === -1 || f.size > 10 * 1024 * 1024; });
                     newMsg.textContent = "Counting...";
                     newGo.disabled = true;
                     countPieces(files).then(function (n) {
-                        newMsg.textContent = files.length + " files = " + n + " pages" + (bad.length ? ". Some files are not JPG, PNG or WebP, or are over 10 MB." : "") + (n > 80 ? ". At most 80 pages." : "");
-                        newGo.disabled = !(n >= 1 && n <= 80 && !bad.length);
+                        newMsg.textContent = files.length + " files = " + n + " pages" + (bad.length ? ". Some files are not JPG, PNG or WebP, or are over 10 MB." : "") + (n > 150 ? ". At most 150 pages." : "") + (totalSize(files) > 100 * 1024 * 1024 ? ". Over 100 MB in total." : "");
+                        newGo.disabled = !(n >= 1 && n <= 150 && !bad.length && totalSize(files) <= 100 * 1024 * 1024);
                     });
                 });
                 newGo.addEventListener("click", function () {
@@ -3452,6 +3456,7 @@ function loadMyUploads() {
                     }).catch(function (e) { newMsg.textContent = "Could not send: " + e.message; newGo.disabled = false; });
                 });
                 panel.appendChild(newPicker);
+                panel.appendChild(newRules);
                 panel.appendChild(newGo);
                 panel.appendChild(newMsg);
                 if (waiting) {
@@ -3494,9 +3499,10 @@ function loadMyUploads() {
                 go.disabled = true;
                 countPieces(files).then(function (n) {
                     msg.textContent = files.length + " files = " + n + " pages";
-                    go.disabled = !(n >= 1 && n <= 80 && !bad.length);
+                    go.disabled = !(n >= 1 && n <= 150 && !bad.length && totalSize(files) <= 100 * 1024 * 1024);
                     if (n < 1) { msg.textContent += ". Add at least 1 page."; }
-                    if (n > 80) { msg.textContent += ". At most 80 pages."; }
+                    if (n > 150) { msg.textContent += ". At most 150 pages."; }
+                    if (totalSize(files) > 100 * 1024 * 1024) { msg.textContent += ". Over 100 MB in total."; }
                     if (bad.length) { msg.textContent += ". Pages must be WebP, JPG or PNG, up to 10 MB."; }
                 });
             });
@@ -3516,6 +3522,7 @@ function loadMyUploads() {
             card.appendChild(labelBox);
             card.appendChild(nameBox);
             card.appendChild(picker);
+            card.appendChild(makeEl("p", "note", "WebP, JPG or PNG. Up to 150 pages and 100 MB in total, and 10 MB per picture."));
             card.appendChild(go);
             card.appendChild(msg);
 
