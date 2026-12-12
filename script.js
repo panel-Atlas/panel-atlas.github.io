@@ -4831,14 +4831,15 @@ if (document.getElementById("admin-root")) {
             buildTabs();
             load();
             loadStats();
+            loadUsage();
         }).catch(function () { say("Could not check your account."); });
 
-        let reviewPanel, seriesPanel, reportsPanel, statsPanel;
+        let reviewPanel, seriesPanel, reportsPanel, statsPanel, usagePanel;
         function buildTabs() {
             root.textContent = "";
             const nav = makeEl("nav", "pf-tabs");
             const panels = {};
-            [["review", "Review"], ["series", "Series"], ["reports", "Reports"], ["stats", "Stats"]].forEach(function (pair, index) {
+            [["review", "Review"], ["series", "Series"], ["reports", "Reports"], ["stats", "Stats"], ["usage", "Usage"]].forEach(function (pair, index) {
                 const button = makeEl("button", "pf-tab" + (index === 0 ? " active" : ""), pair[1]);
                 button.type = "button";
                 const panel = makeEl("div", "adm-panel");
@@ -4855,10 +4856,12 @@ if (document.getElementById("admin-root")) {
             seriesPanel = panels.series;
             reportsPanel = panels.reports;
             statsPanel = panels.stats;
+            usagePanel = panels.usage;
             root.appendChild(reviewPanel);
             root.appendChild(seriesPanel);
             root.appendChild(reportsPanel);
             root.appendChild(statsPanel);
+            root.appendChild(usagePanel);
         }
         /* ----- Stats: swipe sub-sections, numbers split by login, and a graph that stays hidden until you ask ----- */
         function dayText(date) { return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0"); }
@@ -4966,6 +4969,45 @@ if (document.getElementById("admin-root")) {
             });
             holder.appendChild(toggle);
             holder.appendChild(graphBox);
+        }
+        /* ----- Usage: how full the free Supabase plan is ----- */
+        function sizeText(bytes) {
+            const n = Number(bytes) || 0;
+            if (n >= 1073741824) { return (n / 1073741824).toFixed(2) + " GB"; }
+            if (n >= 1048576) { return (n / 1048576).toFixed(1) + " MB"; }
+            return Math.round(n / 1024) + " KB";
+        }
+        function meter(label, used, limit, usedText, limitText) {
+            const row = makeEl("div", "use-row");
+            const pct = Math.min(100, (used / limit) * 100);
+            row.appendChild(makeEl("p", "", label + ": " + usedText + " of " + limitText + " (" + pct.toFixed(1) + "%)"));
+            const bar = makeEl("div", "use-bar");
+            const fill = makeEl("div", "use-fill");
+            fill.style.width = Math.max(1, pct) + "%";
+            fill.style.background = pct >= 90 ? "#ef4444" : (pct >= 70 ? "#f59e0b" : "#22c55e");
+            bar.appendChild(fill);
+            row.appendChild(bar);
+            return row;
+        }
+        function loadUsage() {
+            usagePanel.textContent = "";
+            usagePanel.appendChild(makeEl("p", "note", "Loading..."));
+            sbUser("POST", "rpc/admin_usage", {}).then(function (u) {
+                usagePanel.textContent = "";
+                const box = makeEl("div", "pf-box");
+                box.appendChild(meter("Database", Number(u.db_bytes), 500 * 1048576, sizeText(u.db_bytes), "500 MB"));
+                box.appendChild(meter("File storage", Number(u.storage_bytes), 1073741824, sizeText(u.storage_bytes) + " in " + u.files + " files", "1 GB"));
+                box.appendChild(meter("Accounts", Number(u.accounts), 50000, String(u.accounts), "50,000"));
+                usagePanel.appendChild(box);
+                usagePanel.appendChild(makeEl("h3", "", "Most storage used"));
+                const top = u.top || [];
+                if (!top.length) { usagePanel.appendChild(makeEl("p", "note", "No files yet.")); }
+                top.forEach(function (t) { usagePanel.appendChild(makeEl("p", "", t.name + " · " + sizeText(t.bytes) + " · " + t.files + " files")); });
+                usagePanel.appendChild(makeEl("p", "note", "Downloads (5 GB a month) and monthly active users are only in the Supabase dashboard: Settings, then Usage. Accounts here is the total, not monthly active."));
+            }).catch(function () {
+                usagePanel.textContent = "";
+                usagePanel.appendChild(makeEl("p", "note", "Not ready. Run the usage SQL in Supabase first."));
+            });
         }
         function loadStats() {
             statsPanel.textContent = "";
