@@ -3169,3 +3169,12 @@ body.preview-open{overflow:hidden}
 .use-row p{margin:0 0 4px}
 .use-bar{height:10px;border-radius:6px;background:#8883;overflow:hidden}
 .use-fill{height:100%;border-radius:6px}
+
+/* My uploads: small cover and filter chips */
+.cr-card-head{display:flex;gap:12px;align-items:flex-start;margin-bottom:6px}
+.cr-thumb{width:56px;height:84px;object-fit:cover;border-radius:6px;flex:none;background:#8883}
+.cr-card-info{min-width:0;flex:1}
+.cr-card-info p{margin:0 0 4px}
+.cr-filter{margin:0 0 12px}
+.cr-filter .chip{border:1px solid #8886;background:transparent;color:inherit;cursor:pointer}
+.cr-filter .chip.active{background:#3b82f6;border-color:#3b82f6;color:#fff}

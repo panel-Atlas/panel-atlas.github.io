@@ -3459,6 +3459,7 @@ function genreEditor(t) {
     return wrap;
 }
 
+let myFilter = "All";
 function loadMyUploads() {
     const box = document.getElementById("cr-mine");
     const session = currentSession();
@@ -3473,12 +3474,47 @@ function loadMyUploads() {
         if (!rows || !rows.length) { return; }
         box.textContent = "";
         const addBoxes = [];
+        /* Filter chips: All, Ongoing, Hiatus, Completed */
+        const myCards = [];
+        const filterRow = makeEl("div", "chip-row cr-filter");
+        const filterButtons = {};
+        const applyMyFilter = function () {
+            const counts = { All: myCards.length, Ongoing: 0, Hiatus: 0, Completed: 0 };
+            myCards.forEach(function (c) { counts[c.card.dataset.status] = (counts[c.card.dataset.status] || 0) + 1; });
+            Object.keys(filterButtons).forEach(function (name) {
+                filterButtons[name].textContent = name + " (" + (counts[name] || 0) + ")";
+                filterButtons[name].classList.toggle("active", name === myFilter);
+            });
+            myCards.forEach(function (c) { c.card.hidden = myFilter !== "All" && c.card.dataset.status !== myFilter; });
+        };
+        ["All", "Ongoing", "Hiatus", "Completed"].forEach(function (name) {
+            const b = makeEl("button", "chip", name);
+            b.type = "button";
+            b.addEventListener("click", function () { myFilter = name; applyMyFilter(); });
+            filterButtons[name] = b;
+            filterRow.appendChild(b);
+        });
+        box.appendChild(filterRow);
         rows.forEach(function (row) {
             const card = makeEl("div", "pf-box");
+            card.dataset.status = row.status || "Ongoing";
+            myCards.push({ card: card });
+            const head = makeEl("div", "cr-card-head");
+            if (row.cover) {
+                const thumb = document.createElement("img");
+                thumb.src = row.cover;
+                thumb.alt = "";
+                thumb.className = "cr-thumb";
+                thumb.loading = "lazy";
+                head.appendChild(thumb);
+            }
+            const info = makeEl("div", "cr-card-info");
             const title = makeEl("p");
             title.appendChild(makeEl("b", "", row.name));
-            card.appendChild(title);
-            card.appendChild(makeEl("p", "note", (row.approved ? "Live" : "Waiting for approval") + " · " + row.chapters.length + (row.chapters.length === 1 ? " chapter" : " chapters") + " · " + (row.views || 0) + " views"));
+            info.appendChild(title);
+            info.appendChild(makeEl("p", "note", (row.approved ? "Live" : "Waiting for approval") + " · " + row.chapters.length + (row.chapters.length === 1 ? " chapter" : " chapters") + " · " + (row.views || 0) + " views"));
+            head.appendChild(info);
+            card.appendChild(head);
 
             /* chapters: rename, renumber, delete */
             const statusRow = makeEl("p", "note", "Status: ");
@@ -3491,7 +3527,7 @@ function loadMyUploads() {
             statusBox.value = row.status || "Ongoing";
             statusBox.addEventListener("change", function () {
                 sbUser("PATCH", "titles?id=eq." + row.id, { status: statusBox.value }, "return=minimal")
-                    .then(function () { showToast("Status saved."); })
+                    .then(function () { card.dataset.status = statusBox.value; applyMyFilter(); showToast("Status saved."); })
                     .catch(function (e) { showToast(e.message); });
             });
             statusRow.appendChild(statusBox);
@@ -3737,6 +3773,7 @@ function loadMyUploads() {
             }));
             box.appendChild(card);
         });
+        applyMyFilter();
         /* The "Upload a chapter" section: pick a series, then add chapters to it */
         const area = document.getElementById("cr-chapter-area");
         if (area) {
