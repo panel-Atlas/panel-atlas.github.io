@@ -3006,7 +3006,9 @@ if (creatorForm) {
 function showCreatorSection(name) {
     const mine = document.getElementById("cr-sec-mine");
     const fresh = document.getElementById("cr-sec-new");
+    const chap = document.getElementById("cr-sec-chapter");
     if (!mine || !fresh) { return; }
+    if (chap) { chap.hidden = name !== "chapter"; }
     mine.hidden = name !== "mine";
     fresh.hidden = name !== "new";
     document.querySelectorAll("#cr-switch .pf-switch-btn").forEach(function (b) {
@@ -3470,6 +3472,7 @@ function loadMyUploads() {
         (both[1] || []).forEach(function (c) { changes[c.chapter_id] = c; });
         if (!rows || !rows.length) { return; }
         box.textContent = "";
+        const addBoxes = [];
         rows.forEach(function (row) {
             const card = makeEl("div", "pf-box");
             const title = makeEl("p");
@@ -3608,6 +3611,9 @@ function loadMyUploads() {
             });
 
             /* add a chapter */
+            const addBox = makeEl("div", "pf-box");
+            addBox.appendChild(makeEl("h4", "pf-label", "Add a chapter to " + row.name));
+            addBoxes.push({ id: row.id, name: row.name, el: addBox });
             const next = row.chapters.reduce(function (m, c) { return Math.max(m, c.number); }, 0) + 1;
             const labelBox = makeEl("input", "pf-input");
             labelBox.type = "text";
@@ -3654,17 +3660,17 @@ function loadMyUploads() {
                     go.disabled = false;
                 });
             });
-            card.appendChild(labelBox);
-            card.appendChild(nameBox);
+            addBox.appendChild(labelBox);
+            addBox.appendChild(nameBox);
             const whenBox = dateBox();
-            card.appendChild(picker);
-            card.appendChild(makeEl("p", "note", "WebP, JPG or PNG. Up to 150 pages and 100 MB in total, and 10 MB per picture."));
-            card.appendChild(makeEl("p", "note", "Publish on a date (optional). Leave it empty to go live as soon as it is approved."));
-            card.appendChild(whenBox);
-            card.appendChild(makeEl("p", "note", timeZoneNote()));
-            card.appendChild(go);
-            card.appendChild(previewBtn(picker));
-            card.appendChild(msg);
+            addBox.appendChild(picker);
+            addBox.appendChild(makeEl("p", "note", "WebP, JPG or PNG. Up to 150 pages and 100 MB in total, and 10 MB per picture."));
+            addBox.appendChild(makeEl("p", "note", "Publish on a date (optional). Leave it empty to go live as soon as it is approved."));
+            addBox.appendChild(whenBox);
+            addBox.appendChild(makeEl("p", "note", timeZoneNote()));
+            addBox.appendChild(go);
+            addBox.appendChild(previewBtn(picker));
+            addBox.appendChild(msg);
 
             /* add many chapters from a ZIP */
             const zipTitle = makeEl("p", "note", "Many chapters at once: make a ZIP with one folder per chapter (like ch-02, ch-03). Pick it here.");
@@ -3716,11 +3722,11 @@ function loadMyUploads() {
                     zipPicker.disabled = false;
                 });
             });
-            card.appendChild(zipTitle);
-            card.appendChild(zipPicker);
-            card.appendChild(zipList);
-            card.appendChild(zipGo);
-            card.appendChild(zipMsg);
+            addBox.appendChild(zipTitle);
+            addBox.appendChild(zipPicker);
+            addBox.appendChild(zipList);
+            addBox.appendChild(zipGo);
+            addBox.appendChild(zipMsg);
 
             /* delete the whole series */
             card.appendChild(smallBtn("Delete this series", function () {
@@ -3731,6 +3737,28 @@ function loadMyUploads() {
             }));
             box.appendChild(card);
         });
+        /* The "Upload a chapter" section: pick a series, then add chapters to it */
+        const area = document.getElementById("cr-chapter-area");
+        if (area) {
+            const keep = area.dataset.pick || "";
+            area.textContent = "";
+            const pick = makeEl("select", "pf-input");
+            addBoxes.forEach(function (a) {
+                const o = makeEl("option", "", a.name);
+                o.value = a.id;
+                pick.appendChild(o);
+            });
+            if (addBoxes.some(function (a) { return a.id === keep; })) { pick.value = keep; }
+            const showPick = function () {
+                area.dataset.pick = pick.value;
+                addBoxes.forEach(function (a) { a.el.hidden = a.id !== pick.value; });
+            };
+            pick.addEventListener("change", showPick);
+            area.appendChild(makeEl("label", "pf-label", "Series"));
+            area.appendChild(pick);
+            addBoxes.forEach(function (a) { area.appendChild(a.el); });
+            showPick();
+        }
     }).catch(function () {});
 }
 if (document.getElementById("cr-mine")) { loadMyUploads(); }
