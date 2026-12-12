@@ -3223,12 +3223,10 @@ function previewZipChapter(zf, chapter) {
     })).then(previewPages).catch(function (e) { showToast(e.message); });
 }
 function timeZoneNote() {
-    let zone = "your device time";
-    try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || zone; } catch (e) {}
     const off = -new Date().getTimezoneOffset();
     const sign = off < 0 ? "-" : "+";
     const abs = Math.abs(off);
-    return "Time zone: " + zone + " (UTC" + sign + Math.floor(abs / 60) + (abs % 60 ? ":" + String(abs % 60).padStart(2, "0") : "") + "). The chapter goes live at that time.";
+    return "Time is your own local time (UTC" + sign + Math.floor(abs / 60) + (abs % 60 ? ":" + String(abs % 60).padStart(2, "0") : "") + ").";
 }
 
 function sortedFiles(list) {
