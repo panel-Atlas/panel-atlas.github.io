@@ -5042,6 +5042,10 @@ if (document.getElementById("admin-root")) {
                 const top = u.top || [];
                 if (!top.length) { usagePanel.appendChild(makeEl("p", "note", "No files yet.")); }
                 top.forEach(function (t) { usagePanel.appendChild(makeEl("p", "", t.name + " · " + sizeText(t.bytes) + " · " + t.files + " files")); });
+                usagePanel.appendChild(makeEl("h3", "", "Storage by series"));
+                const bySeries = u.series || [];
+                if (!bySeries.length) { usagePanel.appendChild(makeEl("p", "note", u.series ? "No files yet." : "Run the new usage SQL to see this list.")); }
+                bySeries.forEach(function (t) { usagePanel.appendChild(makeEl("p", "", t.series + " (" + (t.owner || "?") + ") · " + sizeText(t.bytes) + " · " + t.files + " files")); });
                 usagePanel.appendChild(makeEl("p", "note", "Downloads (5 GB a month) and monthly active users are only in the Supabase dashboard: Settings, then Usage. Accounts here is the total, not monthly active."));
             }).catch(function () {
                 usagePanel.textContent = "";
