@@ -2886,11 +2886,15 @@ if (creatorForm) {
         formPlan = [];
         const note = document.getElementById("cr-zip-note");
         note.textContent = "";
+        document.getElementById("cr-zip-previews").textContent = "";
         check();
         if (!zf) { return; }
         readZipList(zf).then(function (entries) {
             formPlan = planZip(entries, []);
             zipReady = true;
+            const prev = document.getElementById("cr-zip-previews");
+            prev.textContent = "";
+            formPlan.forEach(function (c) { prev.appendChild(smallBtn("Preview chapter " + c.number, function () { previewZipChapter(zf, c); })); });
             note.textContent = formPlan.length + " chapters found in the ZIP (" + formPlan.map(function (c) { return c.files.length; }).join(", ") + " pictures).";
             check();
         }).catch(function (e) { zipReady = true; note.textContent = e.message; check(); });
@@ -3175,23 +3179,18 @@ function previewBtn(picker) {
     button.addEventListener("click", function () { previewPages(picker.files); });
     return button;
 }
-function previewPages(files) {
-    const list = sortedFiles(files).filter(function (f) { return ["image/webp", "image/jpeg", "image/png"].indexOf(f.type) >= 0; });
-    if (!list.length) { showToast("Add some pages first."); return; }
-    const urls = [];
+function showPreview(urls, title, cleanup) {
     const box = makeEl("div", "preview-box");
     const bar = makeEl("div", "preview-bar");
-    bar.appendChild(makeEl("span", "", "Preview: " + list.length + " files, nothing is sent"));
+    bar.appendChild(makeEl("span", "", title));
     const close = makeEl("button", "page-btn", "Close");
     close.type = "button";
     bar.appendChild(close);
     const strip = makeEl("div", "preview-strip");
-    list.forEach(function (file) {
-        const url = URL.createObjectURL(file);
-        urls.push(url);
+    urls.forEach(function (url, i) {
         const img = document.createElement("img");
         img.src = url;
-        img.alt = file.name;
+        img.alt = "Page " + (i + 1);
         img.className = "reader-img";
         strip.appendChild(img);
     });
@@ -3200,10 +3199,34 @@ function previewPages(files) {
     document.body.appendChild(box);
     document.body.classList.add("preview-open");
     close.addEventListener("click", function () {
-        urls.forEach(function (u) { URL.revokeObjectURL(u); });
+        if (cleanup) { cleanup(); }
         box.remove();
         document.body.classList.remove("preview-open");
     });
+}
+function previewPages(files) {
+    const list = sortedFiles(files).filter(function (f) { return ["image/webp", "image/jpeg", "image/png"].indexOf(f.type) >= 0; });
+    if (!list.length) { showToast("Add some pages first."); return; }
+    const urls = list.map(function (f) { return URL.createObjectURL(f); });
+    showPreview(urls, "Preview: " + list.length + " files, nothing is sent", function () { urls.forEach(function (u) { URL.revokeObjectURL(u); }); });
+}
+/* Preview one chapter of a ZIP: open its pictures here in the browser, nothing is uploaded */
+function previewZipChapter(zf, chapter) {
+    showToast("Opening the chapter...");
+    Promise.all(chapter.files.map(function (e) {
+        return readZipEntry(zf, e).then(function (blob) {
+            const ext = e.name.split(".").pop().toLowerCase();
+            return new File([blob], e.name.split("/").pop(), { type: ZIP_TYPES[ext] });
+        });
+    })).then(previewPages).catch(function (e) { showToast(e.message); });
+}
+function timeZoneNote() {
+    let zone = "your device time";
+    try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || zone; } catch (e) {}
+    const off = -new Date().getTimezoneOffset();
+    const sign = off < 0 ? "-" : "+";
+    const abs = Math.abs(off);
+    return "Time zone: " + zone + " (UTC" + sign + Math.floor(abs / 60) + (abs % 60 ? ":" + String(abs % 60).padStart(2, "0") : "") + "). The chapter goes live at that time.";
 }
 
 function sortedFiles(list) {
@@ -3490,6 +3513,10 @@ function loadMyUploads() {
                 panel.hidden = true;
                 line.appendChild(smallBtn("Edit", function () { panel.hidden = !panel.hidden; }));
 
+                panel.appendChild(smallBtn("Preview this chapter", function () {
+                    if (!(ch.pages || []).length) { showToast("This chapter has no pages."); return; }
+                    showPreview(ch.pages, ch.title + " · " + ch.pages.length + " pages", null);
+                }));
                 panel.appendChild(makeEl("p", "note", "Publish date (optional). Empty means live as soon as it is approved."));
                 const whenEdit = dateBox();
                 if (ch.publish_at) {
@@ -3497,6 +3524,7 @@ function loadMyUploads() {
                     whenEdit.value = new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
                 }
                 panel.appendChild(whenEdit);
+                panel.appendChild(makeEl("p", "note", timeZoneNote()));
                 panel.appendChild(smallBtn("Save date", function () {
                     const value = whenEdit.value ? new Date(whenEdit.value).toISOString() : null;
                     sbUser("PATCH", "chapters?id=eq." + ch.id, { publish_at: value }, "return=minimal").then(function () { showToast(value ? "Date saved." : "Date removed."); loadMyUploads(); }).catch(function (e) { showToast(e.message); });
@@ -3633,6 +3661,7 @@ function loadMyUploads() {
             card.appendChild(makeEl("p", "note", "WebP, JPG or PNG. Up to 150 pages and 100 MB in total, and 10 MB per picture."));
             card.appendChild(makeEl("p", "note", "Publish on a date (optional). Leave it empty to go live as soon as it is approved."));
             card.appendChild(whenBox);
+            card.appendChild(makeEl("p", "note", timeZoneNote()));
             card.appendChild(go);
             card.appendChild(previewBtn(picker));
             card.appendChild(msg);
@@ -3662,6 +3691,7 @@ function loadMyUploads() {
                     zipPlan = planZip(entries, row.chapters.map(function (c) { return c.number; }));
                     if (!zipPlan.length) { zipMsg.textContent = "No pictures found in this ZIP."; return; }
                     zipPlan.forEach(function (c) {
+                        zipList.appendChild(smallBtn("Preview chapter " + c.number, function () { previewZipChapter(zf, c); }));
                         zipList.appendChild(makeEl("p", "note", "Chapter " + c.number + (c.name ? ": " + c.name : "") + " · " + c.files.length + " files" + (c.skip ? " · already exists, will skip" : "")));
                     });
                     const todo = zipPlan.filter(function (c) { return !c.skip; });
@@ -3742,6 +3772,8 @@ function creatorLinks() {
     });
     return out;
 }
+const crTz = document.getElementById("cr-tz");
+if (crTz) { crTz.textContent = timeZoneNote(); }
 const crPreview = document.getElementById("cr-preview");
 if (crPreview) { crPreview.addEventListener("click", function () { previewPages(document.getElementById("cr-pages").files); }); }
 
