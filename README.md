@@ -6,8 +6,8 @@ A mobile-friendly website for browsing and reading Manga, Manhwa, Manhua and Com
 
 ## Features
 
-- **Browse and filter:** search by name, order by Addition Date or Update Date, and filter by status, length (one-shot, short, long), AI label, chapters, rating, review count and genre. Genres can be included or excluded.
-- **Details page:** cover, status, length, AI label, genres, description, ratings, reviews and a chapter list.
+- **Browse and filter:** search by name, order by Addition Date or Update Date, and filter by status, length (one-shot, short, long), chapters, rating, review count and genre. Genres can be included or excluded.
+- **Details page:** cover, status, length, genres, description, ratings, reviews and a chapter list.
 - **Reader:** read by scrolling. Chapters load one after another (infinite scroll). The site remembers where you stopped.
 - **Accounts:** sign up and log in. Your library, reading position, history and reading stats are saved to your account and follow you between devices.
 - **Reviews and ratings:** 1 to 5 stars, comments, likes and replies, with level, creator and DEV badges beside the name.

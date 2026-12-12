@@ -2638,7 +2638,9 @@ if (document.getElementById("details-report-btn") && ACTIVE_TITLE) {
     fill("i-count", String(item.chapters.length));
     fill("i-license", item.license || "Not stated");
     fill("i-length", isOneShot(item) ? "One-shot (1 chapter, complete)" : "Series");
-    fill("i-ai", { yes: "Yes, made with AI", mix: "Mix, some parts use AI", no: "No" }[item.ai] || "Not stated");
+    fill("i-ai", { yes: "Yes, made with AI", mix: "Mix, some parts use AI" }[item.ai] || "");
+    const aiRow = document.querySelector('[data-f="i-ai"]');
+    if (aiRow && aiRow.parentElement) { aiRow.parentElement.hidden = !{ yes: 1, mix: 1 }[item.ai]; }
     const sourceBox = document.querySelector('[data-f="i-source"]');
     if (item.source && /^https?:\/\//.test(item.source)) {
         const link = document.createElement("a");
@@ -2948,7 +2950,7 @@ if (creatorForm) {
                 id: slug, name: val("cr-title"), type: val("cr-type"), status: val("cr-status"),
                 author: who, artist: needsArtist ? val("cr-artist") : who,
                 released: String(new Date().getFullYear()), genres: Array.from(chosen), summary: val("cr-summary"),
-                license: val("cr-license"), ai: val("cr-ai") || "no", source: val("cr-source") || null, cover: coverUrl,
+                license: val("cr-license"), ai: "no", source: val("cr-source") || null, cover: coverUrl,
                 approved: false, uploaded_by: uid
             };
         };
@@ -2970,7 +2972,7 @@ if (creatorForm) {
                     id: slug, name: val("cr-title"), type: val("cr-type"), status: val("cr-status"),
                     author: who, artist: needsArtist ? val("cr-artist") : who,
                     released: String(new Date().getFullYear()), genres: Array.from(chosen), summary: val("cr-summary"),
-                    license: val("cr-license"), ai: val("cr-ai") || "no", source: val("cr-source") || null, cover: coverUrl,
+                    license: val("cr-license"), ai: "no", source: val("cr-source") || null, cover: coverUrl,
                     approved: false, uploaded_by: uid
                 }), "return=minimal").then(function () {
                     return sbUser("POST", "chapters", Object.assign({ title_id: slug, number: 1, title: chapterTitle(1, val("cr-chname"), val("cr-chlabel")), pages: urls }, publishAtOf(document.getElementById("cr-publish"))), "return=minimal");
