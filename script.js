@@ -5149,6 +5149,7 @@ if (document.getElementById("admin-root")) {
             reviewPanel.textContent = "";
             seriesPanel.textContent = "";
             reportsPanel.textContent = "";
+            reviewPanel.appendChild(smallBtn("Refresh the list", function () { load(); loadUsage(); }));
             sbUser("GET", "titles?select=id,name,approved,author,artist,license,ai,source,summary,genres,cover,views,uploaded_by,added,chapters(id,number,title,pages,approved,publish_at)&order=added.desc").then(function (titles) {
                 const pending = titles.filter(function (t) { return !t.approved; });
                 const approvable = pending.filter(function (t) { return t.chapters.length > 0; });
@@ -5268,7 +5269,10 @@ if (document.getElementById("admin-root")) {
                 both[1].forEach(function (m) {
                     reportsPanel.appendChild(makeEl("div", "pf-box", (m.name || "No name") + " · " + (m.email || "no email") + " · " + new Date(m.created_at).toLocaleDateString() + "\n" + m.body));
                 });
-            }).catch(function (e) { reportsPanel.appendChild(makeEl("p", "note", "Could not load: " + e.message)); });
+            }).catch(function (e) {
+                reviewPanel.appendChild(makeEl("p", "note", "Could not load the review list: " + e.message));
+                reportsPanel.appendChild(makeEl("p", "note", "Could not load: " + e.message));
+            });
         }
 
         function askReason(what) {
