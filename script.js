@@ -3023,6 +3023,15 @@ document.querySelectorAll("#cr-switch .pf-switch-btn").forEach(function (b) {
 
 /* ---------- Creator uploads: storage helpers and "My uploads" ---------- */
 function fileExt(file) { return file.type === "image/webp" ? ".webp" : (file.type === "image/png" ? ".png" : ".jpg"); }
+/* Save a canvas as WebP. Safari cannot do WebP, so it falls back to JPG (same quality number). */
+function encodeCanvas(canvas, quality, done) {
+    canvas.toBlob(function (blob) {
+        if (blob && blob.type === "image/webp") { done(blob); return; }
+        canvas.toBlob(done, "image/jpeg", quality);
+    }, "image/webp", quality);
+}
+function isShrunk(blob) { return blob && (blob.type === "image/webp" || blob.type === "image/jpeg"); }
+function shrunkName(base, blob) { return base + (blob.type === "image/webp" ? ".webp" : ".jpg"); }
 /* Shrink a picture in the browser before uploading: at most maxWidth wide, saved as WebP, under maxBytes. */
 function shrinkImage(file, maxWidth, maxBytes) {
     return new Promise(function (resolve, reject) {
@@ -3040,20 +3049,23 @@ function shrinkImage(file, maxWidth, maxBytes) {
             const canvas = document.createElement("canvas");
             canvas.width = w;
             canvas.height = h;
-            canvas.getContext("2d").drawImage(img, 0, 0, w, h);
+            const ctx = canvas.getContext("2d");
+            ctx.fillStyle = "#fff";
+            ctx.fillRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
             const qualities = [0.82, 0.7, 0.58, 0.46];
             function attempt(i) {
-                canvas.toBlob(function (blob) {
-                    if (blob && blob.type === "image/webp" && (blob.size <= maxBytes || i === qualities.length - 1)) {
+                encodeCanvas(canvas, qualities[i], function (blob) {
+                    if (isShrunk(blob) && (blob.size <= maxBytes || i === qualities.length - 1)) {
                         if (blob.size > maxBytes) { reject(new Error(file.name + " is still too big after shrinking.")); return; }
                         if (file.type === "image/webp" && file.size <= blob.size && file.size <= maxBytes) { resolve(file); return; }
-                        resolve(new File([blob], file.name.replace(/\.[^.]+$/, "") + ".webp", { type: "image/webp" }));
-                    } else if (!blob || blob.type !== "image/webp") {
+                        resolve(new File([blob], shrunkName(file.name.replace(/\.[^.]+$/, ""), blob), { type: blob.type }));
+                    } else if (!isShrunk(blob)) {
                         if (file.size <= maxBytes) { resolve(file); } else { reject(new Error("This browser cannot shrink " + file.name + ".")); }
                     } else {
                         attempt(i + 1);
                     }
-                }, "image/webp", qualities[i]);
+                });
             }
             attempt(0);
         };
@@ -3109,16 +3121,19 @@ function shrinkToPieces(file, maxBytes) {
                     const canvas = document.createElement("canvas");
                     canvas.width = width;
                     canvas.height = height;
-                    canvas.getContext("2d").drawImage(img, 0, top / scale, img.naturalWidth, height / scale, 0, 0, width, height);
+                    const sctx = canvas.getContext("2d");
+                    sctx.fillStyle = "#fff";
+                    sctx.fillRect(0, 0, width, height);
+                    sctx.drawImage(img, 0, top / scale, img.naturalWidth, height / scale, 0, 0, width, height);
                     const qualities = [0.82, 0.7, 0.58, 0.46];
                     (function attempt(q) {
-                        canvas.toBlob(function (blob) {
-                            if (!blob || blob.type !== "image/webp") { reject(new Error("This browser cannot shrink " + file.name + ".")); return; }
+                        encodeCanvas(canvas, qualities[q], function (blob) {
+                            if (!isShrunk(blob)) { reject(new Error("This browser cannot shrink " + file.name + ".")); return; }
                             if (blob.size > maxBytes && q < qualities.length - 1) { attempt(q + 1); return; }
                             if (blob.size > maxBytes) { reject(new Error(file.name + " is too big even after shrinking.")); return; }
-                            out.push(new File([blob], base + "-" + String(i + 1).padStart(2, "0") + ".webp", { type: "image/webp" }));
+                            out.push(new File([blob], shrunkName(base + "-" + String(i + 1).padStart(2, "0"), blob), { type: blob.type }));
                             piece(i + 1);
-                        }, "image/webp", qualities[q]);
+                        });
                     })(0);
                 }
                 piece(0);
