@@ -3178,3 +3178,6 @@ body.preview-open{overflow:hidden}
 .cr-filter{margin:0 0 12px}
 .cr-filter .chip{border:1px solid #8886;background:transparent;color:inherit;cursor:pointer}
 .cr-filter .chip.active{background:#3b82f6;border-color:#3b82f6;color:#fff}
+
+/* The hidden attribute must always hide, even on buttons and boxes that set their own display */
+[hidden]{display:none !important}

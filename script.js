@@ -3763,6 +3763,7 @@ function loadMyUploads() {
             zipGo.addEventListener("click", function () {
                 const zf = zipPicker.files[0];
                 const todo = zipPlan.filter(function (c) { return !c.skip; });
+                if (!zf || !todo.length) { showToast("Pick a ZIP file first. To upload pictures, use the picture box and the Add chapter button above."); return; }
                 zipGo.disabled = true;
                 zipPicker.disabled = true;
                 uploadZipChapters(zf, session.user.id, row.id, todo, function (t) { zipMsg.textContent = t; }).then(function (done) {
