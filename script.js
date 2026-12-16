@@ -3740,15 +3740,19 @@ function loadMyUploads() {
             let zipEntries = null;
             zipPicker.addEventListener("change", function () {
                 const zf = zipPicker.files[0];
-                zipGo.hidden = true;
+                zipGo.hidden = !zf;
+                zipGo.disabled = true;
+                zipGo.textContent = "Reading the ZIP...";
+                zipPlan = [];
                 zipList.hidden = true;
                 zipList.textContent = "";
                 if (!zf) { return; }
                 zipMsg.textContent = "Reading the ZIP...";
                 readZipList(zf).then(function (entries) {
+                    if (zipPicker.files[0] !== zf) { return; }
                     zipEntries = entries;
                     zipPlan = planZip(entries, row.chapters.map(function (c) { return c.number; }));
-                    if (!zipPlan.length) { zipMsg.textContent = "No pictures found in this ZIP."; return; }
+                    if (!zipPlan.length) { zipGo.hidden = true; zipMsg.textContent = "No pictures found in this ZIP."; return; }
                     zipPlan.forEach(function (c) {
                         zipList.appendChild(smallBtn("Preview chapter " + c.number, function () { previewZipChapter(zf, c); }));
                         zipList.appendChild(makeEl("p", "note", "Chapter " + c.number + (c.name ? ": " + c.name : "") + " · " + c.files.length + " files" + (c.skip ? " · already exists, will skip" : "")));
@@ -3758,7 +3762,8 @@ function loadMyUploads() {
                     zipMsg.textContent = todo.length + " new chapters ready.";
                     zipGo.textContent = "Upload " + todo.length + " chapters";
                     zipGo.hidden = !todo.length;
-                }).catch(function (e) { zipMsg.textContent = e.message; });
+                    zipGo.disabled = !todo.length;
+                }).catch(function (e) { if (zipPicker.files[0] !== zf) { return; } zipGo.hidden = true; zipMsg.textContent = e.message; });
             });
             zipGo.addEventListener("click", function () {
                 const zf = zipPicker.files[0];
