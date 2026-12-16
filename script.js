@@ -2960,7 +2960,7 @@ if (creatorForm) {
         }).then(function (coverUrl) {
             progress(1, total);
             if (zipFile) {
-                return sbUser("POST", "titles", withLinks(titleRow(coverUrl)), "return=minimal").then(function () {
+                return sbUser("POST", "titles", withLinks(titleRow(coverUrl)), "return=minimal").catch(function (error) { return dropIfRefused([coverUrl], error); }).then(function () {
                     return uploadZipChapters(zipFile, uid, slug, formPlan, function (t) { submit.textContent = t; });
                 }).catch(function (error) {
                     error.message = error.message + " The series was created. Open My uploads and pick the same ZIP again to continue. Finished chapters are skipped.";
@@ -2978,8 +2978,11 @@ if (creatorForm) {
                     return sbUser("POST", "chapters", Object.assign({ title_id: slug, number: 1, title: chapterTitle(1, val("cr-chname"), val("cr-chlabel")), pages: urls }, publishAtOf(document.getElementById("cr-publish"))), "return=minimal");
                 }).catch(function (error) {
                     /* No empty series: if the chapter did not save, remove the series too */
-                    return sbUser("DELETE", "titles?id=eq." + slug).catch(function () {}).then(function () { throw error; });
+                    return sbUser("DELETE", "titles?id=eq." + slug).catch(function () {}).then(function () { return dropIfRefused(urls.concat([coverUrl]), error); });
                 });
+            }, function (error) {
+                /* A page failed (its pages are already cleaned up): remove the cover too */
+                return deleteStoredFiles([coverUrl]).then(function () { throw error; });
             });
         }).then(function () {
             showToast("Sent! We will check it before it goes live.");
@@ -3265,7 +3268,10 @@ function uploadToStorage(path, file) {
 }
 /* Upload pages one by one, in order (tall pictures are cut into pieces first). Returns the list of public addresses. */
 function uploadPages(folder, files, onEach) {
+    /* Every try gets its own folder, so trying again never hits files left by a failed try */
+    folder += "-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     const urls = [];
+    const tried = [];
     let chain = Promise.resolve();
     files.forEach(function (file) {
         chain = chain.then(function () {
@@ -3274,6 +3280,7 @@ function uploadPages(folder, files, onEach) {
                 pieces.forEach(function (piece) {
                     inner = inner.then(function () {
                         const name = String(urls.length + 1).padStart(3, "0") + fileExt(piece);
+                        tried.push(window.SUPABASE.url + "/storage/v1/object/public/comics/" + folder + "/" + name);
                         return uploadToStorage(folder + "/" + name, piece).then(function (url) { urls.push(url); onEach(urls.length); });
                     });
                 });
@@ -3281,7 +3288,14 @@ function uploadPages(folder, files, onEach) {
             });
         });
     });
-    return chain.then(function () { return urls; });
+    return chain.then(function () { return urls; }, function (error) {
+        return deleteStoredFiles(tried).then(function () { throw error; });
+    });
+}
+/* After a failed save: delete the files only if the server clearly refused it. If the connection dropped, the save may have worked. */
+function dropIfRefused(urls, error) {
+    if (!/^Server answered 4/.test(error.message)) { return Promise.reject(error); }
+    return deleteStoredFiles(urls).then(function () { throw error; });
 }
 
 /* Delete files from storage. Takes the public addresses we saved. */
@@ -3424,7 +3438,7 @@ function uploadZipChapters(zf, uid, titleId, todo, setMsg) {
                     return uploadPages(uid + "/" + titleId + "/ch-" + c.number, files, function (k) { setMsg(label + ": page " + k + "..."); });
                 });
             }).then(function (urls) {
-                return sbUser("POST", "chapters", { title_id: titleId, number: c.number, title: chapterTitle(c.number, c.name), pages: urls }, "return=minimal");
+                return sbUser("POST", "chapters", { title_id: titleId, number: c.number, title: chapterTitle(c.number, c.name), pages: urls }, "return=minimal").catch(function (error) { return dropIfRefused(urls, error); });
             }).then(function () { done++; });
         });
     });
@@ -3638,7 +3652,7 @@ function loadMyUploads() {
                     uploadPages(folder, sortedFiles(Array.from(newPicker.files)), function (k) { newMsg.textContent = "Uploading page " + k + "..."; }).then(function (urls) {
                         const before = waiting ? deleteStoredFiles(waiting.pages || []) : Promise.resolve();
                         return before.then(function () {
-                            return sbUser("POST", "chapter_changes?on_conflict=chapter_id", { chapter_id: ch.id, user_id: session.user.id, pages: urls }, "resolution=merge-duplicates,return=minimal");
+                            return sbUser("POST", "chapter_changes?on_conflict=chapter_id", { chapter_id: ch.id, user_id: session.user.id, pages: urls }, "resolution=merge-duplicates,return=minimal").catch(function (error) { return dropIfRefused(urls, error); });
                         });
                     }).then(function () {
                         showToast("Sent. The old pages stay until it is approved.");
@@ -3707,7 +3721,7 @@ function loadMyUploads() {
                 go.disabled = true;
                 fileBox.disabled = true;
                 uploadPages(session.user.id + "/" + row.id + "/ch-" + next, files, function (n) { msg.textContent = "Uploading page " + n + "..."; }).then(function (urls) {
-                    return sbUser("POST", "chapters", Object.assign({ title_id: row.id, number: next, title: chapterTitle(next, nameBox.value, labelBox.value), pages: urls }, publishAtOf(whenBox)), "return=minimal");
+                    return sbUser("POST", "chapters", Object.assign({ title_id: row.id, number: next, title: chapterTitle(next, nameBox.value, labelBox.value), pages: urls }, publishAtOf(whenBox)), "return=minimal").catch(function (error) { return dropIfRefused(urls, error); });
                 }).then(function () {
                     showToast("Chapter " + next + " sent for approval.");
                     loadMyUploads();
