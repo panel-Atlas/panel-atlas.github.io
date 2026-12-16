@@ -3691,7 +3691,9 @@ function loadMyUploads() {
                 const bad = files.filter(function (f) { return ["image/webp", "image/jpeg", "image/png"].indexOf(f.type) === -1 || f.size > 10 * 1024 * 1024; });
                 msg.textContent = "Counting...";
                 go.disabled = true;
+                const picked = picker.files;
                 countPieces(files).then(function (n) {
+                    if (picker.files !== picked) { return; }
                     msg.textContent = files.length + " files = " + n + " pages";
                     go.disabled = !(n >= 1 && n <= 150 && !bad.length && totalSize(files) <= 100 * 1024 * 1024);
                     if (n < 1) { msg.textContent += ". Add at least 1 page."; }
@@ -3703,6 +3705,7 @@ function loadMyUploads() {
             go.addEventListener("click", function () {
                 const files = sortedFiles(picker.files);
                 go.disabled = true;
+                fileBox.disabled = true;
                 uploadPages(session.user.id + "/" + row.id + "/ch-" + next, files, function (n) { msg.textContent = "Uploading page " + n + "..."; }).then(function (urls) {
                     return sbUser("POST", "chapters", Object.assign({ title_id: row.id, number: next, title: chapterTitle(next, nameBox.value, labelBox.value), pages: urls }, publishAtOf(whenBox)), "return=minimal");
                 }).then(function () {
@@ -3711,22 +3714,30 @@ function loadMyUploads() {
                 }).catch(function (error) {
                     msg.textContent = "Upload failed: " + error.message;
                     go.disabled = false;
+                    fileBox.disabled = false;
                 });
             });
-            addBox.appendChild(labelBox);
-            addBox.appendChild(nameBox);
+            /* One box for both: pictures go to picker, a ZIP goes to zipPicker (neither is shown) */
+            const fileBox = makeEl("input", "pf-input");
+            fileBox.type = "file";
+            fileBox.multiple = true;
+            fileBox.accept = "image/webp,image/jpeg,image/png,.zip,application/zip";
+            const single = makeEl("div", "");
             const whenBox = dateBox();
-            addBox.appendChild(picker);
-            addBox.appendChild(makeEl("p", "note", "WebP, JPG or PNG. Up to 150 pages and 100 MB in total, and 10 MB per picture."));
-            addBox.appendChild(makeEl("p", "note", "Publish on a date (optional). Leave it empty to go live as soon as it is approved."));
-            addBox.appendChild(whenBox);
-            addBox.appendChild(makeEl("p", "note", timeZoneNote()));
-            addBox.appendChild(go);
-            addBox.appendChild(previewBtn(picker));
-            addBox.appendChild(msg);
+            addBox.appendChild(fileBox);
+            addBox.appendChild(makeEl("p", "note", "One chapter: pick its pages (WebP, JPG or PNG, up to 150 pages, 100 MB in total, 10 MB per picture)."));
+            addBox.appendChild(makeEl("p", "note", "Many chapters: pick one ZIP with a folder per chapter (like ch-02, ch-03)."));
+            single.appendChild(labelBox);
+            single.appendChild(nameBox);
+            single.appendChild(makeEl("p", "note", "Publish on a date (optional). Leave it empty to go live as soon as it is approved."));
+            single.appendChild(whenBox);
+            single.appendChild(makeEl("p", "note", timeZoneNote()));
+            single.appendChild(go);
+            single.appendChild(previewBtn(picker));
+            single.appendChild(msg);
+            addBox.appendChild(single);
 
-            /* add many chapters from a ZIP */
-            const zipTitle = makeEl("p", "note", "Many chapters at once: make a ZIP with one folder per chapter (like ch-02, ch-03). Pick it here.");
+            /* many chapters from a ZIP */
             const zipPicker = makeEl("input", "pf-input");
             zipPicker.type = "file";
             zipPicker.accept = ".zip,application/zip";
@@ -3768,9 +3779,9 @@ function loadMyUploads() {
             zipGo.addEventListener("click", function () {
                 const zf = zipPicker.files[0];
                 const todo = zipPlan.filter(function (c) { return !c.skip; });
-                if (!zf || !todo.length) { showToast("Pick a ZIP file first. To upload pictures, use the picture box and the Add chapter button above."); return; }
+                if (!zf || !todo.length) { showToast("Pick a ZIP file first."); return; }
                 zipGo.disabled = true;
-                zipPicker.disabled = true;
+                fileBox.disabled = true;
                 uploadZipChapters(zf, session.user.id, row.id, todo, function (t) { zipMsg.textContent = t; }).then(function (done) {
                     showToast(done + " chapters sent for approval.");
                     loadMyUploads();
@@ -3778,11 +3789,31 @@ function loadMyUploads() {
                     zipMsg.textContent = (error.done || 0) + " chapters done. Stopped: " + error.message + " Pick the ZIP again to continue. Finished chapters are skipped.";
                     showToast("Stopped: " + error.message);
                     zipGo.disabled = false;
-                    zipPicker.disabled = false;
+                    fileBox.disabled = false;
                 });
             });
-            addBox.appendChild(zipTitle);
-            addBox.appendChild(zipPicker);
+            fileBox.addEventListener("change", function () {
+                let all = Array.from(fileBox.files);
+                const isZip = function (f) { return /\.zip$/i.test(f.name); };
+                if (all.some(isZip) && !all.every(isZip)) {
+                    showToast("Pick pictures or one ZIP, not both.");
+                    fileBox.value = "";
+                    all = [];
+                }
+                const pics = new DataTransfer();
+                const zip = new DataTransfer();
+                all.forEach(function (f) {
+                    if (!isZip(f)) { pics.items.add(f); } else if (!zip.items.length) { zip.items.add(f); }
+                });
+                if (zip.items.length && all.length > 1) { showToast("Only the first ZIP is used."); }
+                picker.files = pics.files;
+                zipPicker.files = zip.files;
+                single.hidden = !!zip.items.length;
+                zipMsg.textContent = "";
+                zipPicker.dispatchEvent(new Event("change"));
+                if (pics.files.length) { picker.dispatchEvent(new Event("change")); }
+                else { go.disabled = true; msg.textContent = ""; }
+            });
             addBox.appendChild(zipList);
             addBox.appendChild(zipGo);
             addBox.appendChild(zipMsg);
