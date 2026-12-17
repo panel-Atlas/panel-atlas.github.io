@@ -52,3 +52,29 @@
         });
     }
 })();
+
+/* Language: English unless the reader chooses to let their browser translate the site */
+(function () {
+    var lang = "en";
+    try { lang = JSON.parse(localStorage.getItem("mp_settings") || "{}").lang || "en"; } catch (error) {}
+    if (lang !== "auto") {
+        document.documentElement.setAttribute("translate", "no");
+        var meta = document.createElement("meta");
+        meta.name = "google";
+        meta.content = "notranslate";
+        document.head.appendChild(meta);
+    }
+    document.addEventListener("DOMContentLoaded", function () {
+        var select = document.getElementById("lang-select");
+        if (!select) { return; }
+        select.value = lang === "auto" ? "auto" : "en";
+        select.addEventListener("change", function () {
+            try {
+                var current = JSON.parse(localStorage.getItem("mp_settings") || "{}");
+                current.lang = select.value;
+                localStorage.setItem("mp_settings", JSON.stringify(current));
+            } catch (error) {}
+            location.reload();
+        });
+    });
+})();
