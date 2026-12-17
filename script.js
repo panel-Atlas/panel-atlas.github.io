@@ -2516,7 +2516,7 @@ if (document.getElementById("reader-bar") && ACTIVE_TITLE && ACTIVE_CHAPTER) {
 
     reasonButtons.forEach(function (button) {
         button.addEventListener("click", function () {
-            chosenReason = button.textContent;
+            chosenReason = button.dataset.value;
             reasonButtons.forEach(function (other) {
                 const on = other === button;
                 other.classList.toggle("active", on);
@@ -2596,7 +2596,7 @@ if (document.getElementById("details-report-btn")) {
     document.getElementById("d-report-cancel").addEventListener("click", closeDetailsReport);
     dReasons.forEach(function (button) {
         button.addEventListener("click", function () {
-            dChosen = button.textContent;
+            dChosen = button.dataset.value;
             dReasons.forEach(function (other) {
                 const on = other === button;
                 other.classList.toggle("active", on);
