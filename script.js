@@ -4489,11 +4489,7 @@ if (document.getElementById("rv-stats") && ACTIVE_TITLE) {
                             if (report.disabled || !window.SUPABASE) { return; }
                             report.disabled = true;
                             report.textContent = "Reported";
-                            fetch(window.SUPABASE.url + "/rest/v1/reports", {
-                                method: "POST",
-                                headers: { apikey: window.SUPABASE.key, "Content-Type": "application/json" },
-                                body: JSON.stringify({ title_id: id, reason: "Bad review or comment", note: ("user " + (r.uid || "?") + ": " + (r.body || "")).slice(0, 300) })
-                            }).catch(function () {});
+                            sendToServer("reports", { title_id: id, reason: "Bad review or comment", note: ("user " + (r.uid || "?") + ": " + (r.body || "")).slice(0, 300) }).catch(function () {});
                         });
                         actions.appendChild(report);
                     }
@@ -5308,13 +5304,13 @@ if (document.getElementById("admin-root")) {
                     });
                 }).catch(function () { /* table not created yet */ });
                 return Promise.all([
-                    sbUser("GET", "reports?select=title_id,chapter,reason,note,created_at&order=created_at.desc&limit=50"),
+                    sbUser("GET", "reports?select=id,user_id,title_id,chapter,reason,note,created_at&order=created_at.desc&limit=50"),
                     sbUser("GET", "messages?select=name,email,body,created_at&order=created_at.desc&limit=50")
                 ]);
             }).then(function (both) {
                 reportsPanel.appendChild(makeEl("h3", "", "Reports (" + both[0].length + ")"));
                 both[0].forEach(function (r) {
-                    reportsPanel.appendChild(makeEl("div", "pf-box", (r.title_id || "?") + (r.chapter ? " ch " + r.chapter : "") + " · " + r.reason + (r.note ? " · " + r.note : "") + " · " + new Date(r.created_at).toLocaleDateString()));
+                    reportsPanel.appendChild(reportCard(r));
                 });
                 reportsPanel.appendChild(makeEl("h3", "", "Messages (" + both[1].length + ")"));
                 both[1].forEach(function (m) {
@@ -5324,6 +5320,37 @@ if (document.getElementById("admin-root")) {
                 reviewPanel.appendChild(makeEl("p", "note", "Could not load the review list: " + e.message));
                 reportsPanel.appendChild(makeEl("p", "note", "Could not load: " + e.message));
             });
+        }
+
+        function reportCard(r) {
+            const where = (r.title_id || "?") + (r.chapter ? " ch " + r.chapter : "");
+            const card = makeEl("div", "pf-box");
+            card.appendChild(makeEl("p", "", where + " · " + r.reason + (r.note ? " · " + r.note : "") + " · " + new Date(r.created_at).toLocaleDateString()));
+            const bar = makeEl("div", "rv-actions");
+            if (r.user_id) {
+                const reply = okBtn("Reply", function () {
+                    const text = (window.prompt("Your reply. They will see it in their notifications.") || "").trim();
+                    if (!text) { return; }
+                    reply.disabled = true;
+                    const body = ("Reply to your report (" + where + ", " + r.reason + "): " + text).slice(0, 600);
+                    sbUser("POST", "notices", { user_id: r.user_id, body: body }, "return=minimal")
+                        .then(function () { showToast("Reply sent."); }, function (e) { showToast("Could not send: " + e.message); })
+                        .then(function () { reply.disabled = false; });
+                });
+                bar.appendChild(reply);
+            } else {
+                card.appendChild(makeEl("p", "note", "Sent without logging in, so you cannot reply."));
+            }
+            bar.appendChild(badBtn("Delete", function () {
+                if (!window.confirm("Delete this report?")) { return; }
+                sbUser("DELETE", "reports?id=eq." + r.id, null, "return=representation").then(function (rows) {
+                    if (!rows || !rows.length) { throw new Error("nothing was deleted"); }
+                    showToast("Report deleted.");
+                    load();
+                }).catch(function (e) { showToast("Could not delete: " + e.message); });
+            }));
+            card.appendChild(bar);
+            return card;
         }
 
         function askReason(what) {
