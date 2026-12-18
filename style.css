@@ -3181,3 +3181,8 @@ body.preview-open{overflow:hidden}
 
 /* The hidden attribute must always hide, even on buttons and boxes that set their own display */
 [hidden]{display:none !important}
+
+/* Red dot on the bell when there is something new */
+#notification-btn{position:relative}
+#notification-btn.has-new::after{content:"";position:absolute;top:2px;right:2px;width:10px;height:10px;border-radius:50%;background:#e5322d;border:2px solid #fff;box-sizing:border-box}
+.new-tag{display:inline-block;background:#e5322d;color:#fff;font-size:11px;padding:1px 6px;border-radius:8px}

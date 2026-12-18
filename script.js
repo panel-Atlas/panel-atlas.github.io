@@ -1392,6 +1392,37 @@ function notificationTime(item) {
     return isNaN(date.getTime()) ? "" : date.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
 
+/* Red dot on the bell: shows while there are notifications you have not looked at yet */
+function notificationSeen() { return Number(localStorage.getItem("mp_notif_seen") || 0); }
+/* "New" tags in the list use what was seen when this page opened, so they stay visible while you read */
+const SEEN_AT_START = notificationSeen();
+function isUnread(item) {
+    const t = new Date(item.time).getTime();
+    return !isNaN(t) && t > notificationSeen();
+}
+function isNewInList(item) {
+    const t = new Date(item.time).getTime();
+    return !isNaN(t) && t > SEEN_AT_START;
+}
+function updateBell() {
+    const bell = document.getElementById("notification-btn");
+    if (!bell) { return; }
+    const count = getNotifications().filter(isUnread).length;
+    bell.classList.toggle("has-new", count > 0);
+    bell.setAttribute("aria-label", count > 0 ? "Notifications (" + count + " new)" : "Notifications");
+}
+function markNotificationsSeen() {
+    try {
+        let newest = notificationSeen();
+        getNotifications().forEach(function (item) {
+            const t = new Date(item.time).getTime();
+            if (!isNaN(t) && t > newest) { newest = t; }
+        });
+        localStorage.setItem("mp_notif_seen", String(newest));
+    } catch (error) { /* ignore */ }
+    updateBell();
+}
+
 /* Messages from the site owner (for example why a series was rejected) arrive in your notifications */
 function loadNotices() {
     try {
@@ -1458,6 +1489,8 @@ if (notificationButton) {
     notificationPopup.appendChild(seeAll);
 
     makePopup(notificationButton, notificationPopup);
+    /* Opening the bell counts as looking at them */
+    notificationButton.addEventListener("click", function () { setTimeout(markNotificationsSeen, 0); });
 }
 
 function getProfile() {
@@ -2023,6 +2056,7 @@ if (profileForm) {
     function openTab(name, scrollTab) {
         const exists = tabButtons.some(function (b) { return b.dataset.pf === name; });
         if (!exists) { name = "profile"; }
+        if (name === "notifications") { markNotificationsSeen(); }
         tabButtons.forEach(function (b) {
             const on = b.dataset.pf === name;
             b.classList.toggle("active", on);
@@ -2053,7 +2087,14 @@ if (notificationList) {
             const row = document.createElement("div");
             row.className = "setting-row notification-item";
             const text = document.createElement("span");
-            text.textContent = item.text;
+            if (isNewInList(item)) {
+                const tag = document.createElement("b");
+                tag.className = "new-tag";
+                tag.textContent = "New";
+                text.appendChild(tag);
+                text.appendChild(document.createTextNode(" "));
+            }
+            text.appendChild(document.createTextNode(item.text));
             row.appendChild(text);
             const when = notificationTime(item);
             if (when) {
@@ -2067,7 +2108,11 @@ if (notificationList) {
         clearNotifications.hidden = items.length === 0;
     }
     renderNotifications();
-    document.addEventListener("notices-updated", renderNotifications);
+    document.addEventListener("notices-updated", function () {
+        renderNotifications();
+        const panel = document.querySelector('[data-pfpanel="notifications"]');
+        if (panel && !panel.hidden) { markNotificationsSeen(); } else { updateBell(); }
+    });
 
     clearNotifications.addEventListener("click", function () {
         if (window.confirm("Clear all notifications?")) {
@@ -4724,6 +4769,8 @@ function pushLevels() {
 }
 pushLevels();
 loadNotices();
+updateBell();
+document.addEventListener("notices-updated", updateBell);
 (function () {
     const box = document.getElementById("pf-show-ctag");
     if (!box) { return; }
