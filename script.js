@@ -31,7 +31,7 @@ const SIDEBAR_ICON = function (paths) {
 };
 const SIDEBAR_LINKS = [
     { label: "Home", href: "index.html", icon: SIDEBAR_ICON('<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/>') },
-    { label: "News", href: "profile.html#notifications", icon: SIDEBAR_ICON('<path d="M18 8a6 6 0 10-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M13.7 21a2 2 0 01-3.4 0"/>') },
+    { label: "News", href: "news.html", icon: SIDEBAR_ICON('<path d="M18 8a6 6 0 10-12 0c0 7-3 8-3 8h18s-3-1-3-8"/><path d="M13.7 21a2 2 0 01-3.4 0"/>') },
     { label: "Library", href: "library.html", icon: SIDEBAR_ICON('<path d="M5 3h14v18l-7-4-7 4z"/>') },
     { label: "Finder", href: "filter.html?focus=search", icon: SIDEBAR_ICON('<circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/>') },
     { label: "FAQ", href: "faq.html", icon: SIDEBAR_ICON('<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 115 0c0 1.5-2.5 2-2.5 3.5"/><path d="M12 17h.01"/>') }
@@ -1392,6 +1392,28 @@ function notificationTime(item) {
     return isNaN(date.getTime()) ? "" : date.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
 
+function timeAgo(value) {
+    const t = new Date(value).getTime();
+    if (isNaN(t)) { return ""; }
+    const ago = function (n, word) { return n + " " + word + (n === 1 ? "" : "s") + " ago"; };
+    const minutes = Math.floor((Date.now() - t) / 60000);
+    if (minutes < 1) { return "just now"; }
+    if (minutes < 60) { return ago(minutes, "minute"); }
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) { return ago(hours, "hour"); }
+    const days = Math.floor(hours / 24);
+    if (days < 7) { return ago(days, "day"); }
+    if (days < 30) { return ago(Math.floor(days / 7), "week"); }
+    if (days < 365) { return ago(Math.floor(days / 30), "month"); }
+    return new Date(t).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+}
+/* Each notification has its own page: news by its number, messages by their id */
+function noteKey(item, index) { return item.id || ("i" + index); }
+function noteHref(item, index) {
+    return item.news ? "news.html?id=" + encodeURIComponent(item.news) : "news.html?n=" + encodeURIComponent(noteKey(item, index));
+}
+function clearedAt() { return Number(localStorage.getItem("mp_notif_cleared") || 0); }
+
 /* Red dot on the bell: shows while there are notifications you have not looked at yet */
 function notificationSeen() { return Number(localStorage.getItem("mp_notif_seen") || 0); }
 /* "New" tags in the list use what was seen when this page opened, so they stay visible while you read */
@@ -1439,7 +1461,7 @@ function loadNotices() {
             let added = 0;
             rows.forEach(function (r) {
                 const key = "n" + r.id;
-                if (!have[key] && r.body) { list.unshift({ id: key, text: String(r.body), time: r.created_at }); added++; }
+                if (!have[key] && r.body && new Date(r.created_at).getTime() > clearedAt()) { list.unshift({ id: key, text: String(r.body), time: r.created_at }); added++; }
             });
             if (added) {
                 list.sort(function (a, b) { return new Date(b.time) - new Date(a.time); });
@@ -1450,33 +1472,113 @@ function loadNotices() {
     } catch (error) { /* ignore */ }
 }
 
+/* News posted by the site owner (changelogs, giveaways, announcements): anyone can see them, no login needed */
+function loadNews() {
+    try {
+        if (!window.SUPABASE || !window.sbGet) { return; }
+        const last = Number(localStorage.getItem("mp_news_time") || 0);
+        if (Date.now() - last < 120000) { return; }
+        window.sbGet("news?select=id,category,title,created_at&order=created_at.desc&limit=30").then(function (rows) {
+            localStorage.setItem("mp_news_time", String(Date.now()));
+            if (!Array.isArray(rows)) { return; }
+            const before = getNotifications();
+            const firstVisit = localStorage.getItem("mp_notif_seen") === null && !before.length;
+            const live = {};
+            rows.forEach(function (r) { live["news" + r.id] = true; });
+            /* news the owner deleted disappears here too */
+            const list = before.filter(function (item) { return !(item.news && !live[item.id]); });
+            let changed = list.length !== before.length;
+            const have = {};
+            list.forEach(function (item) { if (item.id) { have[item.id] = true; } });
+            const cleared = clearedAt();
+            rows.forEach(function (r) {
+                const key = "news" + r.id;
+                if (!have[key] && new Date(r.created_at).getTime() > cleared) {
+                    list.push({ id: key, news: r.id, category: r.category, text: r.title, time: r.created_at });
+                    changed = true;
+                }
+            });
+            if (!changed) { return; }
+            list.sort(function (a, b) { return new Date(b.time) - new Date(a.time); });
+            saveData("mp_notifications", list.slice(0, 50));
+            /* A brand new visitor does not get a red dot for old news */
+            if (firstVisit && rows.length) { localStorage.setItem("mp_notif_seen", String(new Date(rows[0].created_at).getTime())); }
+            document.dispatchEvent(new Event("notices-updated"));
+        }).catch(function () {});
+    } catch (error) { /* ignore */ }
+}
+
 const notificationButton = document.getElementById("notification-btn");
 if (notificationButton) {
     const notificationPopup = document.createElement("div");
     notificationPopup.id = "notification-popup";
 
-    const notificationTitle = document.createElement("div");
-    notificationTitle.className = "popup-title";
+    const popHead = document.createElement("div");
+    popHead.className = "np-head";
+    const notificationTitle = document.createElement("span");
+    notificationTitle.className = "np-title";
     notificationTitle.textContent = "Notifications";
-    notificationPopup.appendChild(notificationTitle);
+    const popClose = document.createElement("button");
+    popClose.type = "button";
+    popClose.className = "np-close";
+    popClose.setAttribute("aria-label", "Close");
+    popClose.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg>';
+    popClose.addEventListener("click", function () { closePopup(); });
+    popHead.appendChild(notificationTitle);
+    popHead.appendChild(popClose);
+    notificationPopup.appendChild(popHead);
 
+    let noteFilter = "all";
+    const filterRow = document.createElement("div");
+    filterRow.className = "np-filters";
+    notificationPopup.appendChild(filterRow);
     const noteBox = document.createElement("div");
+    noteBox.className = "np-list";
     function fillNotes() {
+        const all = getNotifications().map(function (item, index) { return { item: item, index: index }; });
+        const counts = { all: all.length, news: all.filter(function (x) { return x.item.news; }).length };
+        counts.mine = counts.all - counts.news;
+        filterRow.textContent = "";
+        [["all", "All"], ["news", "News"], ["mine", "Messages"]].forEach(function (pair) {
+            const chip = document.createElement("button");
+            chip.type = "button";
+            chip.className = "np-chip" + (noteFilter === pair[0] ? " on" : "");
+            chip.appendChild(document.createTextNode(pair[1] + " "));
+            const count = document.createElement("b");
+            count.textContent = counts[pair[0]];
+            chip.appendChild(count);
+            chip.addEventListener("click", function (event) {
+                /* the list is rebuilt, so stop this tap from looking like a tap outside the panel */
+                event.stopPropagation();
+                noteFilter = pair[0];
+                fillNotes();
+            });
+            filterRow.appendChild(chip);
+        });
         noteBox.textContent = "";
-        const latest = getNotifications().slice(0, 3);
-        if (latest.length === 0) {
+        const shown = all.filter(function (x) {
+            return noteFilter === "all" || (noteFilter === "news") === !!x.item.news;
+        }).slice(0, 20);
+        if (shown.length === 0) {
             const empty = document.createElement("p");
             empty.className = "popup-empty";
-            empty.textContent = "No new notifications.";
+            empty.textContent = "No notifications.";
             noteBox.appendChild(empty);
-        } else {
-            latest.forEach(function (item) {
-                const line = document.createElement("p");
-                line.className = "popup-note";
-                line.textContent = item.text;
-                noteBox.appendChild(line);
-            });
+            return;
         }
+        shown.forEach(function (x) {
+            const card = document.createElement("a");
+            card.className = "np-card" + (isNewInList(x.item) ? " new" : "");
+            card.href = noteHref(x.item, x.index);
+            const text = document.createElement("span");
+            text.className = "np-text";
+            text.textContent = x.item.text;
+            const when = document.createElement("small");
+            when.textContent = timeAgo(x.item.time);
+            card.appendChild(text);
+            card.appendChild(when);
+            noteBox.appendChild(card);
+        });
     }
     fillNotes();
     document.addEventListener("notices-updated", fillNotes);
@@ -1484,13 +1586,13 @@ if (notificationButton) {
 
     const seeAll = document.createElement("a");
     seeAll.href = "profile.html#notifications";
-    seeAll.className = "popup-link popup-all";
-    seeAll.textContent = "See all notifications";
+    seeAll.className = "np-all";
+    seeAll.textContent = "View All Notifications";
     notificationPopup.appendChild(seeAll);
 
     makePopup(notificationButton, notificationPopup);
     /* Opening the bell counts as looking at them */
-    notificationButton.addEventListener("click", function () { setTimeout(markNotificationsSeen, 0); });
+    notificationButton.addEventListener("click", function () { fillNotes(); setTimeout(markNotificationsSeen, 0); });
 }
 
 function getProfile() {
@@ -2083,9 +2185,10 @@ if (notificationList) {
     function renderNotifications() {
         const items = getNotifications();
         notificationList.textContent = "";
-        items.forEach(function (item) {
-            const row = document.createElement("div");
+        items.forEach(function (item, index) {
+            const row = document.createElement("a");
             row.className = "setting-row notification-item";
+            row.href = noteHref(item, index);
             const text = document.createElement("span");
             if (isNewInList(item)) {
                 const tag = document.createElement("b");
@@ -2096,7 +2199,7 @@ if (notificationList) {
             }
             text.appendChild(document.createTextNode(item.text));
             row.appendChild(text);
-            const when = notificationTime(item);
+            const when = timeAgo(item.time);
             if (when) {
                 const time = document.createElement("small");
                 time.textContent = when;
@@ -2117,7 +2220,9 @@ if (notificationList) {
     clearNotifications.addEventListener("click", function () {
         if (window.confirm("Clear all notifications?")) {
             saveData("mp_notifications", []);
+            localStorage.setItem("mp_notif_cleared", String(Date.now()));
             renderNotifications();
+            updateBell();
         }
     });
 }
@@ -4769,6 +4874,7 @@ function pushLevels() {
 }
 pushLevels();
 loadNotices();
+loadNews();
 updateBell();
 document.addEventListener("notices-updated", updateBell);
 (function () {
@@ -4968,6 +5074,180 @@ if (document.getElementById("pf-perk-level") && isSignedIn() && window.SUPABASE)
     })();
 }
 
+/* ---------- News page: the list, one article, or one message ---------- */
+if (document.getElementById("news-root")) {
+    (function () {
+        const root = document.getElementById("news-root");
+        const params = new URLSearchParams(window.location.search);
+        const CLASS = { Changelog: "changelog", Giveaway: "giveaway", Announcement: "announcement" };
+        const TABS = [["all", "All"], ["Changelog", "Changelogs"], ["Giveaway", "Giveaways"], ["Announcement", "Announcements"]];
+
+        function chip(category) { return makeEl("span", "news-chip news-" + (CLASS[category] || "announcement"), String(category).toUpperCase()); }
+        function note(text) { root.textContent = ""; root.appendChild(makeEl("p", "note", text)); }
+        function dateText(value) {
+            const d = new Date(value);
+            return isNaN(d.getTime()) ? "" : d.toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
+        }
+        function addLinked(parent, line) {
+            line.split(/(https?:\/\/[^\s<>"']+)/g).forEach(function (part, i) {
+                if (i % 2 === 1) {
+                    const link = makeEl("a", "", part);
+                    link.href = part;
+                    link.target = "_blank";
+                    link.rel = "noopener noreferrer nofollow";
+                    parent.appendChild(link);
+                } else if (part) {
+                    parent.appendChild(document.createTextNode(part));
+                }
+            });
+        }
+        /* A blank line starts a new paragraph. Lines that start with "- " become a list. Web links become clickable. */
+        function addRich(parent, text) {
+            String(text).replace(/\r/g, "").split(/\n{2,}/).forEach(function (block) {
+                const lines = block.split("\n").filter(function (l) { return l.trim(); });
+                if (!lines.length) { return; }
+                if (lines.every(function (l) { return /^\s*[-\u2022]\s+/.test(l); })) {
+                    const list = makeEl("ul", "news-list");
+                    lines.forEach(function (l) {
+                        const li = makeEl("li", "");
+                        addLinked(li, l.replace(/^\s*[-\u2022]\s+/, ""));
+                        list.appendChild(li);
+                    });
+                    parent.appendChild(list);
+                } else {
+                    const p = makeEl("p", "news-p");
+                    lines.forEach(function (l, i) {
+                        if (i) { p.appendChild(document.createElement("br")); }
+                        addLinked(p, l);
+                    });
+                    parent.appendChild(p);
+                }
+            });
+        }
+        function navButton(label, href, arrow) {
+            const el = makeEl(href ? "a" : "span", "page-btn" + (href ? "" : " disabled"), "");
+            if (href) { el.href = href; }
+            el.textContent = arrow === "left" ? "\u2039 " + label : arrow === "right" ? label + " \u203A" : label;
+            return el;
+        }
+        function page(crumbParts, titleText, metaText, build, olderHref, middleLabel, middleHref, newerHref) {
+            root.textContent = "";
+            const crumb = makeEl("nav", "news-crumb");
+            crumbParts.forEach(function (part, i) {
+                if (i) { crumb.appendChild(document.createTextNode(" \u203A ")); }
+                crumb.appendChild(part);
+            });
+            root.appendChild(crumb);
+            root.appendChild(makeEl("h2", "news-title", titleText));
+            if (metaText) { root.appendChild(makeEl("p", "news-meta", metaText)); }
+            root.appendChild(makeEl("hr", "news-line"));
+            const body = makeEl("div", "news-body");
+            build(body);
+            root.appendChild(body);
+            const bar = makeEl("div", "news-nav");
+            bar.appendChild(navButton("Previous", olderHref, "left"));
+            bar.appendChild(navButton(middleLabel, middleHref));
+            bar.appendChild(navButton("Next", newerHref, "right"));
+            root.appendChild(bar);
+            document.title = titleText + " - Panel Atlas";
+        }
+        function link(text, href) { const a = makeEl("a", "", text); a.href = href; return a; }
+
+        /* One news article */
+        function showArticle(id) {
+            note("Loading...");
+            Promise.all([
+                window.sbGet("news?id=eq." + id + "&select=id,category,title,body,created_at"),
+                window.sbGet("news?select=id&order=created_at.desc&limit=200")
+            ]).then(function (results) {
+                const item = results[0] && results[0][0];
+                if (!item) { note("This news is no longer here."); root.appendChild(link("See all news", "news.html")); return; }
+                const ids = results[1].map(function (r) { return r.id; });
+                const at = ids.indexOf(item.id);
+                const older = at >= 0 && at + 1 < ids.length ? "news.html?id=" + ids[at + 1] : "";
+                const newer = at > 0 ? "news.html?id=" + ids[at - 1] : "";
+                const tag = makeEl("span", "news-tag");
+                tag.appendChild(document.createTextNode("#" + item.id + " "));
+                tag.appendChild(chip(item.category));
+                page([link("News", "news.html"), tag], item.title, "Posted " + dateText(item.created_at) + " \u00B7 " + timeAgo(item.created_at), function (body) {
+                    addRich(body, item.body);
+                }, older, "All News", "news.html", newer);
+            }).catch(function () { note("Could not load the news. Try again in a moment."); });
+        }
+
+        /* One message to you (a reply to your report, a decision about your series) */
+        function showMessage(key) {
+            const all = getNotifications();
+            const mine = all.map(function (item, index) { return { item: item, key: noteKey(item, index) }; }).filter(function (x) { return !x.item.news; });
+            const at = mine.findIndex(function (x) { return x.key === key; });
+            if (at < 0) {
+                note("This notification is no longer here.");
+                root.appendChild(link("See all notifications", "profile.html#notifications"));
+                return;
+            }
+            const item = mine[at].item;
+            const older = at + 1 < mine.length ? "news.html?n=" + encodeURIComponent(mine[at + 1].key) : "";
+            const newer = at > 0 ? "news.html?n=" + encodeURIComponent(mine[at - 1].key) : "";
+            page([link("Notifications", "profile.html#notifications"), makeEl("span", "", "Message")], "Message", dateText(item.time) + (timeAgo(item.time) ? " \u00B7 " + timeAgo(item.time) : ""), function (body) {
+                addRich(body, item.text);
+            }, older, "All Notifications", "profile.html#notifications", newer);
+        }
+
+        /* The list of all news, with tabs */
+        function showList() {
+            root.textContent = "";
+            const head = makeEl("h2", "page-title", "News");
+            root.appendChild(head);
+            const nav = makeEl("nav", "pf-tabs");
+            const cards = makeEl("div", "news-cards");
+            let rows = null;
+            let tab = "all";
+            function draw() {
+                cards.textContent = "";
+                if (!rows) { cards.appendChild(makeEl("p", "note", "Loading...")); return; }
+                const shown = rows.filter(function (r) { return tab === "all" || r.category === tab; });
+                if (!shown.length) { cards.appendChild(makeEl("p", "note", "Nothing here yet.")); return; }
+                shown.forEach(function (r) {
+                    const card = makeEl("a", "news-card news-" + (CLASS[r.category] || "announcement"));
+                    card.href = "news.html?id=" + r.id;
+                    const top = makeEl("div", "news-card-top");
+                    top.appendChild(chip(r.category));
+                    top.appendChild(makeEl("small", "", timeAgo(r.created_at)));
+                    card.appendChild(top);
+                    card.appendChild(makeEl("h3", "news-card-title", r.title));
+                    const flat = String(r.body).replace(/^\s*[-\u2022]\s+/gm, "").replace(/\s+/g, " ").trim();
+                    card.appendChild(makeEl("p", "news-card-text", flat.length > 140 ? flat.slice(0, 140).trim() + "\u2026" : flat));
+                    card.appendChild(makeEl("span", "news-more", "Read More \u2192"));
+                    cards.appendChild(card);
+                });
+            }
+            TABS.forEach(function (pair) {
+                const button = makeEl("button", "pf-tab" + (pair[0] === tab ? " active" : ""), pair[1]);
+                button.type = "button";
+                button.addEventListener("click", function () {
+                    tab = pair[0];
+                    Array.from(nav.children).forEach(function (b) { b.classList.toggle("active", b === button); });
+                    draw();
+                });
+                nav.appendChild(button);
+            });
+            root.appendChild(nav);
+            root.appendChild(cards);
+            draw();
+            window.sbGet("news?select=id,category,title,body,created_at&order=created_at.desc&limit=50").then(function (list) {
+                rows = list;
+                draw();
+            }).catch(function () { cards.textContent = ""; cards.appendChild(makeEl("p", "note", "Could not load the news. Try again in a moment.")); });
+        }
+
+        const id = params.get("id");
+        const key = params.get("n");
+        if (id && /^\d+$/.test(id)) { showArticle(id); }
+        else if (key) { showMessage(key); }
+        else { showList(); }
+    })();
+}
+
 /* ---------- Admin page: approve or reject series and chapters (site owner only) ---------- */
 if (document.getElementById("admin-root")) {
     (function () {
@@ -4980,14 +5260,15 @@ if (document.getElementById("admin-root")) {
             load();
             loadStats();
             loadUsage();
+            buildNews();
         }).catch(function () { say("Could not check your account."); });
 
-        let reviewPanel, seriesPanel, reportsPanel, statsPanel, usagePanel;
+        let reviewPanel, seriesPanel, reportsPanel, newsPanel, statsPanel, usagePanel;
         function buildTabs() {
             root.textContent = "";
             const nav = makeEl("nav", "pf-tabs");
             const panels = {};
-            [["review", "Review"], ["series", "Series"], ["reports", "Reports"], ["stats", "Stats"], ["usage", "Usage"]].forEach(function (pair, index) {
+            [["review", "Review"], ["series", "Series"], ["reports", "Reports"], ["news", "News"], ["stats", "Stats"], ["usage", "Usage"]].forEach(function (pair, index) {
                 const button = makeEl("button", "pf-tab" + (index === 0 ? " active" : ""), pair[1]);
                 button.type = "button";
                 const panel = makeEl("div", "adm-panel");
@@ -5003,11 +5284,13 @@ if (document.getElementById("admin-root")) {
             reviewPanel = panels.review;
             seriesPanel = panels.series;
             reportsPanel = panels.reports;
+            newsPanel = panels.news;
             statsPanel = panels.stats;
             usagePanel = panels.usage;
             root.appendChild(reviewPanel);
             root.appendChild(seriesPanel);
             root.appendChild(reportsPanel);
+            root.appendChild(newsPanel);
             root.appendChild(statsPanel);
             root.appendChild(usagePanel);
         }
@@ -5367,6 +5650,69 @@ if (document.getElementById("admin-root")) {
                 reviewPanel.appendChild(makeEl("p", "note", "Could not load the review list: " + e.message));
                 reportsPanel.appendChild(makeEl("p", "note", "Could not load: " + e.message));
             });
+        }
+
+        /* ----- News: post a changelog, giveaway or announcement; everyone sees it in their notifications ----- */
+        function buildNews() {
+            newsPanel.textContent = "";
+            const category = makeEl("select", "pf-input");
+            [["Changelog", "Changelog (what is new on the site)"], ["Announcement", "Announcement"], ["Giveaway", "Giveaway"]].forEach(function (pair) {
+                const option = makeEl("option", "", pair[1]);
+                option.value = pair[0];
+                category.appendChild(option);
+            });
+            const title = makeEl("input", "pf-input");
+            title.placeholder = "Title";
+            title.maxLength = 120;
+            const body = makeEl("textarea", "pf-input");
+            body.placeholder = "Write the news here";
+            body.rows = 8;
+            body.maxLength = 6000;
+            const post = okBtn("Post news", function () {
+                const row = { category: category.value, title: title.value.trim(), body: body.value.trim() };
+                if (!row.title || !row.body) { showToast("Add a title and some text."); return; }
+                post.disabled = true;
+                sbUser("POST", "news", row, "return=minimal").then(function () {
+                    title.value = "";
+                    body.value = "";
+                    try { localStorage.removeItem("mp_news_time"); } catch (error) { /* ignore */ }
+                    showToast("News posted.");
+                    drawNews();
+                }).catch(function (e) { showToast("Could not post: " + e.message); }).then(function () { post.disabled = false; });
+            });
+            newsPanel.appendChild(category);
+            newsPanel.appendChild(title);
+            newsPanel.appendChild(body);
+            newsPanel.appendChild(makeEl("p", "note", "A blank line starts a new paragraph. A line that starts with - becomes a bullet. A link that starts with https:// becomes clickable."));
+            newsPanel.appendChild(post);
+            newsPanel.appendChild(makeEl("h3", "", "Posted news"));
+            const list = makeEl("div", "");
+            newsPanel.appendChild(list);
+            function drawNews() {
+                window.sbGet("news?select=id,category,title,created_at&order=created_at.desc&limit=50").then(function (rows) {
+                    list.textContent = "";
+                    if (!rows.length) { list.appendChild(makeEl("p", "note", "Nothing posted yet.")); return; }
+                    rows.forEach(function (r) {
+                        const card = makeEl("div", "pf-box");
+                        card.appendChild(makeEl("p", "", "#" + r.id + " \u00B7 " + r.category + " \u00B7 " + r.title + " \u00B7 " + new Date(r.created_at).toLocaleDateString()));
+                        const bar = makeEl("div", "rv-actions");
+                        const open = makeEl("a", "page-btn", "Open");
+                        open.href = "news.html?id=" + r.id;
+                        bar.appendChild(open);
+                        bar.appendChild(badBtn("Delete", function () {
+                            if (!window.confirm("Delete this news?")) { return; }
+                            sbUser("DELETE", "news?id=eq." + r.id, null, "return=representation").then(function (deleted) {
+                                if (!deleted || !deleted.length) { throw new Error("nothing was deleted"); }
+                                showToast("News deleted.");
+                                drawNews();
+                            }).catch(function (e) { showToast("Could not delete: " + e.message); });
+                        }));
+                        card.appendChild(bar);
+                        list.appendChild(card);
+                    });
+                }).catch(function () { list.textContent = ""; list.appendChild(makeEl("p", "note", "Could not load. Run the news SQL first.")); });
+            }
+            drawNews();
         }
 
         function reportCard(r) {
