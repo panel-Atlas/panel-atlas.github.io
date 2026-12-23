@@ -739,7 +739,19 @@ const CATALOG = {};
 
 /* Which title and chapter this page is about (from the address, e.g. ?title=blue-will&ch=2) */
 const PAGE_PARAMS = new URLSearchParams(window.location.search);
-const ACTIVE_TITLE = (window.TITLES || []).find(function (item) { return item.id === PAGE_PARAMS.get("title"); }) || (window.TITLES || [])[0];
+/* A link to a series that is gone (deleted, or not approved) must not open a different series. Only a page with no ?title= at all uses the first one. */
+const ACTIVE_TITLE = PAGE_PARAMS.has("title")
+    ? (window.TITLES || []).find(function (item) { return item.id === PAGE_PARAMS.get("title"); })
+    : (window.TITLES || [])[0];
+/* On the details page, say so instead of showing an empty page */
+if (PAGE_PARAMS.has("title") && !ACTIVE_TITLE && document.querySelector(".manhua-details") && window.TITLES_SOURCE !== "backup") {
+    const gone = document.querySelector(".manhua-details");
+    gone.textContent = "";
+    gone.appendChild(makeEl("p", "note", "This series is no longer here. It may have been removed."));
+    const back = makeEl("a", "page-btn", "Back to home");
+    back.href = "index.html";
+    gone.appendChild(back);
+}
 const ACTIVE_CHAPTER = ACTIVE_TITLE
     ? (ACTIVE_TITLE.chapters.find(function (c) { return String(c.number) === PAGE_PARAMS.get("ch"); }) || ACTIVE_TITLE.chapters[0])
     : null;
@@ -1412,10 +1424,14 @@ function noteKey(item, index) { return item.id || ("i" + index); }
 function noteHref(item, index) {
     return item.news ? "news.html?id=" + encodeURIComponent(item.news) : "news.html?n=" + encodeURIComponent(noteKey(item, index));
 }
-function clearedAt() { return Number(localStorage.getItem("mp_notif_cleared") || 0); }
+function clearedAt() {
+    try { return Number(localStorage.getItem("mp_notif_cleared") || 0); } catch (error) { return 0; }
+}
 
 /* Red dot on the bell: shows while there are notifications you have not looked at yet */
-function notificationSeen() { return Number(localStorage.getItem("mp_notif_seen") || 0); }
+function notificationSeen() {
+    try { return Number(localStorage.getItem("mp_notif_seen") || 0); } catch (error) { return 0; }
+}
 /* "New" tags in the list use what was seen when this page opened, so they stay visible while you read */
 const SEEN_AT_START = notificationSeen();
 function isUnread(item) {
@@ -4112,6 +4128,10 @@ function clearSession() {
         localStorage.removeItem("mp_author");
         localStorage.removeItem("mp_levels_pushed");
         localStorage.removeItem("mp_name_pushed");
+        /* Private messages (report replies, series decisions) must not stay for the next person. Public news can stay. */
+        const keep = JSON.parse(localStorage.getItem("mp_notifications") || "[]").filter(function (item) { return item && item.news; });
+        localStorage.setItem("mp_notifications", JSON.stringify(keep));
+        localStorage.removeItem("mp_notices_time");
     } catch (error) {}
 }
 function currentSession() {
@@ -4892,7 +4912,9 @@ document.addEventListener("notices-updated", updateBell);
 (function () {
     const row = document.getElementById("pf-dev-row");
     const box = document.getElementById("pf-show-dev");
-    if (!row || !box || localStorage.getItem("mp_is_admin") !== "1") { return; }
+    let isOwner = false;
+    try { isOwner = localStorage.getItem("mp_is_admin") === "1"; } catch (error) { /* storage blocked */ }
+    if (!row || !box || !isOwner) { return; }
     const session = currentSession();
     if (!session || !session.user || !window.SUPABASE) { return; }
     row.hidden = false;
