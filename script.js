@@ -909,6 +909,38 @@ function agoText(ms) {
     if (s < 86400 * 30) { return plural(Math.floor(s / 86400), "day"); }
     return plural(Math.floor(s / (86400 * 30)), "month");
 }
+/* Dates on the series page: 20/11/2026, and "3 days ago" style update text */
+function dayStart(value) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value || ""));
+    return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
+}
+function fullDate(value) {
+    const d = dayStart(value);
+    if (!d) { return ""; }
+    const two = function (n) { return (n < 10 ? "0" : "") + n; };
+    return two(d.getDate()) + "/" + two(d.getMonth() + 1) + "/" + d.getFullYear();
+}
+function releasedText(item) {
+    const r = String(item.released || "").trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(r)) { return fullDate(r); }
+    /* old series only stored the year: show the full day it was added when it is the same year */
+    if (/^\d{4}$/.test(r) && item.added && String(item.added).slice(0, 4) === r) { return fullDate(item.added); }
+    return r || (item.added ? fullDate(item.added) : "");
+}
+function updatedText(item) {
+    if (String(item.status || "").toLowerCase() === "completed") { return "Completed"; }
+    const from = dayStart(item.updated) || dayStart(item.added);
+    if (!from) { return ""; }
+    const now = new Date();
+    const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - from) / 86400000);
+    const ago = function (n, word) { return n + " " + word + (n === 1 ? "" : "s") + " ago"; };
+    if (days <= 0) { return "Today"; }
+    if (days <= 7) { return ago(days, "day"); }
+    if (days < 14) { return "1 week ago"; }
+    if (days < 28) { return ago(Math.floor(days / 7), "week"); }
+    if (days < 365) { return ago(Math.min(11, Math.max(1, Math.floor(days / 30))), "month"); }
+    return ago(Math.floor(days / 365), "year");
+}
 function readCount(titleId) {
     return seriesChapters(getStats(), titleId);
 }
@@ -2800,7 +2832,9 @@ if (document.getElementById("details-report-btn") && ACTIVE_TITLE) {
     fill("count", String(item.chapters.length));
     fill("views", String(item.views || 0));
     fill("summary", item.summary);
-    ["type", "status", "author", "artist", "released", "language"].forEach(function (key) { fill("i-" + key, item[key]); });
+    ["type", "status", "author", "artist", "language"].forEach(function (key) { fill("i-" + key, item[key]); });
+    fill("i-released", releasedText(item));
+    fill("i-updated", updatedText(item));
     fill("i-count", String(item.chapters.length));
     fill("i-license", item.license || "Not stated");
     fill("i-length", isOneShot(item) ? "One-shot (1 chapter, complete)" : "Series");
@@ -5572,6 +5606,7 @@ if (document.getElementById("admin-root")) {
                     reviewPanel.appendChild(smallBtn("Approve all " + waitingCount + " chapters", function () {
                         if (!window.confirm("Approve all " + waitingCount + " waiting chapters?")) { return; }
                         sbUser("PATCH", "chapters?approved=eq.false&title_id=in." + encodeURIComponent(idList(chapterOnly)), { approved: true })
+                            .then(function () { return sbUser("PATCH", "titles?id=in." + encodeURIComponent(idList(chapterOnly)), { updated: new Date().toISOString().slice(0, 10) }, "return=minimal"); })
                             .then(function () { return Promise.all(chapterOnly.map(function (t) { return tellCreator(t.uploaded_by, "New chapters of \"" + t.name + "\" were approved and are now live."); })); })
                             .then(load).catch(function (e) { showToast(e.message); });
                     }));
@@ -5780,7 +5815,11 @@ if (document.getElementById("admin-root")) {
         function okBtn(text, fn) { const b = smallBtn(text, fn); b.classList.add("adm-ok"); return b; }
         function badBtn(text, fn) { const b = smallBtn(text, fn); b.classList.add("adm-bad"); return b; }
         function addChapterButtons(where, c, t) {
-            where.appendChild(okBtn("Approve", function () { sbUser("PATCH", "chapters?id=eq." + c.id, { approved: true }).then(function () { return tellCreator(t.uploaded_by, "Your chapter \"" + c.title + "\" of " + t.name + " was approved and is now live."); }).then(load).catch(function (e) { showToast(e.message); }); }));
+            where.appendChild(okBtn("Approve", function () { sbUser("PATCH", "chapters?id=eq." + c.id, { approved: true }).then(function () {
+                /* a chapter waiting for a future date does not count as an update yet */
+                if (c.publish_at && new Date(c.publish_at).getTime() > Date.now()) { return null; }
+                return sbUser("PATCH", "titles?id=eq." + t.id, { updated: new Date().toISOString().slice(0, 10) }, "return=minimal");
+            }).then(function () { return tellCreator(t.uploaded_by, "Your chapter \"" + c.title + "\" of " + t.name + " was approved and is now live."); }).then(load).catch(function (e) { showToast(e.message); }); }));
             where.appendChild(badBtn("Reject", function () {
                 const reason = askReason(c.title);
                 if (!reason) { showToast("Rejecting needs a reason."); return; }
