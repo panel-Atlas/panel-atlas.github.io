@@ -230,6 +230,13 @@ function isOneShot(item) {
 function slugOf(name) {
     return name.toLowerCase().replace(/ /g, "-");
 }
+/* The lists used by the creator form, the edit cards and the Admin */
+const GENRE_OPTIONS = ["Action", "Adventure", "Comedy", "Crime", "Drama", "Fantasy", "Historical", "Horror", "Isekai", "Martial Arts", "Mystery", "Psychological", "Romance", "School Life", "Sci-Fi", "Slice of Life", "Sports", "Superhero", "Supernatural", "Thriller", "Tragedy", "Wuxia", "Xianxia", "Xuanhuan"];
+const FORMAT_OPTIONS = ["Full Color", "Black & White", "Long Strip", "4-koma", "Adaptation", "Anthology"];
+/* Same idea for formats, which can hold a "&" (Black & White) */
+function formatSlug(name) {
+    return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}
 function lastChapter(item) {
     return item.chapters[item.chapters.length - 1];
 }
@@ -338,6 +345,7 @@ if (filterListBox) {
         card.dataset.ai = item.ai || "unknown";
         card.dataset.length = isOneShot(item) ? "oneshot" : "series";
         card.dataset.genres = item.genres.map(slugOf).join(" ");
+        card.dataset.formats = (item.formats || []).map(formatSlug).join(" ");
         card.dataset.added = item.added;
         card.dataset.updated = item.updated;
         card.dataset.views = String(item.views || 0);
@@ -426,13 +434,14 @@ if (novelList) {
     const typeSelect = document.getElementById("type-select");
     const resultCount = document.getElementById("result-count");
     const resetButton = document.getElementById("reset-btn");
-    const genreButtons = Array.from(panel.querySelectorAll(".tri"));
+    const genreButtons = Array.from(panel.querySelectorAll(".tri[data-genre]"));
+    const formatButtons = Array.from(panel.querySelectorAll(".tri[data-format]"));
     const NEXT_STATE = { off: "include", include: "exclude", exclude: "off" };
     const STATE_WORDS = { off: "not selected", include: "included", exclude: "excluded" };
     const EMPTY_STATE = {
         text: "", status: "all", ai: "all", length: "all", type: "all", sort: "added", direction: "desc",
         chapterMode: "min", chapterCount: "", rating: "0", reviews: "0",
-        genreMode: "and", genres: {}
+        genreMode: "and", genres: {}, formatMode: "and", formats: {}
     };
 
     /* The filters that are currently applied to the list */
@@ -470,9 +479,18 @@ if (novelList) {
         return genreButton(slug).querySelector(".tri-name").textContent;
     }
 
+    function formatButton(slug) {
+        return formatButtons.find(function (button) { return button.dataset.format === slug; });
+    }
+
+    function formatName(slug) {
+        return formatButton(slug).querySelector(".tri-name").textContent;
+    }
+
+    /* Works for both genre and format boxes */
     function setGenreState(button, state) {
         button.dataset.state = state;
-        button.setAttribute("aria-label", genreName(button.dataset.genre) + ": " + STATE_WORDS[state]);
+        button.setAttribute("aria-label", button.querySelector(".tri-name").textContent + ": " + STATE_WORDS[state]);
     }
 
     /* Read the form into a plain object, and write an object back into the form */
@@ -481,6 +499,12 @@ if (novelList) {
         genreButtons.forEach(function (button) {
             if (button.dataset.state !== "off") {
                 genres[button.dataset.genre] = button.dataset.state;
+            }
+        });
+        const formats = {};
+        formatButtons.forEach(function (button) {
+            if (button.dataset.state !== "off") {
+                formats[button.dataset.format] = button.dataset.state;
             }
         });
         return {
@@ -496,7 +520,9 @@ if (novelList) {
             rating: minRating.value,
             reviews: minReviews.value,
             genreMode: radioValue("genre-mode"),
-            genres: genres
+            genres: genres,
+            formatMode: radioValue("format-mode"),
+            formats: formats
         };
     }
 
@@ -516,6 +542,15 @@ if (novelList) {
         genreButtons.forEach(function (button) {
             setGenreState(button, state.genres[button.dataset.genre] || "off");
         });
+        setRadio("format-mode", state.formatMode || "and");
+        formatButtons.forEach(function (button) {
+            setGenreState(button, (state.formats || {})[button.dataset.format] || "off");
+        });
+    }
+
+    function formatsWith(state, wanted) {
+        const all = state.formats || {};
+        return Object.keys(all).filter(function (slug) { return all[slug] === wanted; });
     }
 
     function genresWith(state, wanted) {
@@ -532,12 +567,15 @@ if (novelList) {
         const reviewsMin = Number(state.reviews);
         const included = genresWith(state, "include");
         const excluded = genresWith(state, "exclude");
+        const formatIn = formatsWith(state, "include");
+        const formatOut = formatsWith(state, "exclude");
 
         let shown = 0;
 
         cards.forEach(function (card) {
             const title = card.querySelector(".novel-title").textContent.toLowerCase();
             const cardGenres = card.dataset.genres.split(" ");
+            const cardFormats = (card.dataset.formats || "").split(" ");
 
             let visible = title.includes(text);
 
@@ -567,6 +605,14 @@ if (novelList) {
             }
             if (visible && excluded.length > 0) {
                 visible = !excluded.some(function (genre) { return cardGenres.includes(genre); });
+            }
+            if (visible && formatIn.length > 0) {
+                visible = state.formatMode === "and"
+                    ? formatIn.every(function (f) { return cardFormats.includes(f); })
+                    : formatIn.some(function (f) { return cardFormats.includes(f); });
+            }
+            if (visible && formatOut.length > 0) {
+                visible = !formatOut.some(function (f) { return cardFormats.includes(f); });
             }
 
             card.hidden = !visible;
@@ -660,6 +706,19 @@ if (novelList) {
                 excluded.forEach(function (slug) { setGenreState(genreButton(slug), "off"); });
             });
         }
+        const formatIncluded = formatsWith(state, "include");
+        if (formatIncluded.length > 0) {
+            const joiner = state.formatMode === "and" ? " and " : " or ";
+            addChip("Format: " + formatIncluded.map(formatName).join(joiner), function () {
+                formatIncluded.forEach(function (slug) { setGenreState(formatButton(slug), "off"); });
+            });
+        }
+        const formatExcluded = formatsWith(state, "exclude");
+        if (formatExcluded.length > 0) {
+            addChip("Not format: " + formatExcluded.map(formatName).join(", "), function () {
+                formatExcluded.forEach(function (slug) { setGenreState(formatButton(slug), "off"); });
+            });
+        }
     }
 
     function setPanel(open) {
@@ -676,7 +735,7 @@ if (novelList) {
         setPanel(panel.hidden);
     });
 
-    genreButtons.forEach(function (button) {
+    genreButtons.concat(formatButtons).forEach(function (button) {
         button.addEventListener("click", function () {
             setGenreState(button, NEXT_STATE[button.dataset.state]);
         });
@@ -700,6 +759,13 @@ if (novelList) {
         const genres = {};
         genres[wanted.toLowerCase()] = "include";
         writeState(Object.assign({}, EMPTY_STATE, { genres: genres }));
+    }
+    /* Or with a format, e.g. filter.html?format=full-color (an old ?genre=full-color link works too) */
+    const wantedFormat = (new URLSearchParams(window.location.search).get("format") || wanted || "").toLowerCase();
+    if (wantedFormat && formatButton(wantedFormat)) {
+        const formats = {};
+        formats[wantedFormat] = "include";
+        writeState(Object.assign({}, EMPTY_STATE, { formats: formats }));
     }
 
     /* Or with a type already chosen, e.g. filter.html?type=manhwa */
@@ -2886,6 +2952,16 @@ if (document.getElementById("details-report-btn") && ACTIVE_TITLE) {
         chip.textContent = name;
         chips.appendChild(chip);
     });
+    const formatChips = document.querySelector('[data-f="formats"]');
+    if (formatChips && (item.formats || []).length) {
+        item.formats.forEach(function (name) {
+            const chip = document.createElement("span");
+            chip.textContent = name;
+            formatChips.appendChild(chip);
+        });
+        formatChips.hidden = false;
+        document.querySelector('[data-f="formats-head"]').hidden = false;
+    }
     const links = document.getElementById("chapter-links");
     item.chapters.slice().reverse().forEach(function (chapter) {
         const link = document.createElement("a");
@@ -3013,27 +3089,32 @@ if (creatorForm) {
     const MAX_PAGE_BYTES = 10 * 1024 * 1024; /* before we shrink it */
     const MAX_COVER_BYTES = 10 * 1024 * 1024;
     const OK_TYPES = ["image/webp", "image/jpeg", "image/png"];
-    const GENRES = ["4-koma", "Action", "Adventure", "Comedy", "Drama", "Fantasy", "Full Color", "Historical", "Horror", "Isekai", "Martial Arts", "Mystery", "Psychological", "Romance", "School Life", "Sci-Fi", "Slice of Life", "Sports", "Supernatural", "Tragedy", "Wuxia", "Xianxia", "Xuanhuan"];
     const chosen = new Set();
+    const chosenFormats = new Set();
+    const formatBox = document.getElementById("cr-formats");
     const genreBox = document.getElementById("cr-genres");
     const submit = document.getElementById("cr-submit");
     const problems = document.getElementById("cr-problems");
     const signInNote = document.getElementById("cr-signin-note");
 
-    GENRES.forEach(function (name) {
+    function makeChips(box, names, set) {
+      names.forEach(function (name) {
         const chip = document.createElement("button");
         chip.type = "button";
         chip.className = "rep-reason";
         chip.setAttribute("aria-pressed", "false");
         chip.textContent = name;
         chip.addEventListener("click", function () {
-            if (chosen.has(name)) { chosen.delete(name); } else { chosen.add(name); }
-            chip.classList.toggle("active", chosen.has(name));
-            chip.setAttribute("aria-pressed", chosen.has(name) ? "true" : "false");
+            if (set.has(name)) { set.delete(name); } else { set.add(name); }
+            chip.classList.toggle("active", set.has(name));
+            chip.setAttribute("aria-pressed", set.has(name) ? "true" : "false");
             check();
         });
-        genreBox.appendChild(chip);
-    });
+        box.appendChild(chip);
+      });
+    }
+    makeChips(genreBox, GENRE_OPTIONS, chosen);
+    if (formatBox) { makeChips(formatBox, FORMAT_OPTIONS, chosenFormats); }
 
     function badFiles(list, limit) {
         return Array.from(list).filter(function (f) { return OK_TYPES.indexOf(f.type) === -1 || f.size > limit; });
@@ -3154,13 +3235,14 @@ if (creatorForm) {
                 approved: false, uploaded_by: uid
             };
         };
+        const withFormats = function (row) { if (chosenFormats.size) { row.formats = Array.from(chosenFormats); } return row; };
         const withLinks = function (row) { const l = creatorLinks(); if (l.length) { row.links = l; } return row; };
         shrinkImage(cover, 700, 1024 * 1024).then(function (small) {
             return uploadToStorage(uid + "/" + slug + "/cover" + fileExt(small), small);
         }).then(function (coverUrl) {
             progress(1, total);
             if (zipFile) {
-                return sbUser("POST", "titles", withLinks(titleRow(coverUrl)), "return=minimal").catch(function (error) { return dropIfRefused([coverUrl], error); }).then(function () {
+                return sbUser("POST", "titles", withLinks(withFormats(titleRow(coverUrl))), "return=minimal").catch(function (error) { return dropIfRefused([coverUrl], error); }).then(function () {
                     return uploadZipChapters(zipFile, uid, slug, formPlan, function (t) { submit.textContent = t; });
                 }).catch(function (error) {
                     error.message = error.message + " The series was created. Open My uploads and pick the same ZIP again to continue. Finished chapters are skipped.";
@@ -3168,13 +3250,13 @@ if (creatorForm) {
                 });
             }
             return uploadPages(uid + "/" + slug + "/ch-1", pages, function (n) { progress(n + 1, total); }).then(function (urls) {
-                return sbUser("POST", "titles", withLinks({
+                return sbUser("POST", "titles", withLinks(withFormats({
                     id: slug, name: val("cr-title"), type: val("cr-type"), status: val("cr-status"),
                     author: who, artist: needsArtist ? val("cr-artist") : who,
                     released: String(new Date().getFullYear()), genres: Array.from(chosen), summary: val("cr-summary"),
                     license: val("cr-license"), ai: "no", source: val("cr-source") || null, cover: coverUrl,
                     approved: false, uploaded_by: uid
-                }), "return=minimal").then(function () {
+                })), "return=minimal").then(function () {
                     return sbUser("POST", "chapters", Object.assign({ title_id: slug, number: 1, title: chapterTitle(1, val("cr-chname"), val("cr-chlabel")), pages: urls }, publishAtOf(document.getElementById("cr-publish"))), "return=minimal");
                 }).catch(function (error) {
                     /* No empty series: if the chapter did not save, remove the series too */
@@ -3193,7 +3275,8 @@ if (creatorForm) {
             document.getElementById("cr-zip-note").textContent = "";
             showCreatorSection("mine");
             chosen.clear();
-            genreBox.querySelectorAll(".rep-reason").forEach(function (chip) { chip.classList.remove("active"); chip.setAttribute("aria-pressed", "false"); });
+            chosenFormats.clear();
+            document.querySelectorAll("#cr-genres .rep-reason, #cr-formats .rep-reason").forEach(function (chip) { chip.classList.remove("active"); chip.setAttribute("aria-pressed", "false"); });
             submit.textContent = "Submit for approval";
             check();
             loadMyUploads();
@@ -3645,22 +3728,21 @@ function uploadZipChapters(zf, uid, titleId, todo, setMsg) {
     return chain.then(function () { return done; }, function (error) { error.done = done; throw error; });
 }
 
-/* Shows an item's genres as small tags with an Edit genres card (tick boxes). Saves to the series. */
-function genreEditor(t) {
+/* Shows one list of an item (its genres, or its formats) as small tags with an Edit card (tick boxes). Saves to the series. */
+function tagEditor(t, field, list, noun) {
     const wrap = makeEl("div", "");
-    const GENRE_LIST = ["4-koma", "Action", "Adventure", "Comedy", "Drama", "Fantasy", "Full Color", "Historical", "Horror", "Isekai", "Martial Arts", "Mystery", "Psychological", "Romance", "School Life", "Sci-Fi", "Slice of Life", "Sports", "Supernatural", "Tragedy", "Wuxia", "Xianxia", "Xuanhuan"];
-    const picked = new Set(t.genres || []);
+    const picked = new Set(t[field] || []);
     const shown = makeEl("div", "adm-shown");
-    function showGenres() {
+    function showTags() {
         shown.textContent = "";
-        if (!(t.genres || []).length) { shown.appendChild(makeEl("span", "note", "No genres yet")); }
-        (t.genres || []).forEach(function (name) { shown.appendChild(makeEl("span", "adm-tag", name)); });
+        if (!(t[field] || []).length) { shown.appendChild(makeEl("span", "note", "No " + noun + "s yet")); }
+        (t[field] || []).forEach(function (name) { shown.appendChild(makeEl("span", "adm-tag", name)); });
     }
-    showGenres();
+    showTags();
     const panel = makeEl("div", "adm-gbox");
     panel.hidden = true;
     const grid = makeEl("div", "adm-ggrid");
-    GENRE_LIST.forEach(function (name) {
+    list.forEach(function (name) {
         const chip = makeEl("button", "adm-gchip", "");
         chip.type = "button";
         chip.appendChild(makeEl("span", "adm-gtick", ""));
@@ -3673,21 +3755,31 @@ function genreEditor(t) {
         grid.appendChild(chip);
     });
     const bar = makeEl("div", "rv-actions");
-    bar.appendChild(smallBtn("Save genres", function () {
-        sbUser("PATCH", "titles?id=eq." + t.id, { genres: Array.from(picked) }, "return=minimal").then(function () {
-            t.genres = Array.from(picked);
-            showGenres();
+    bar.appendChild(smallBtn("Save " + noun + "s", function () {
+        const body = {};
+        body[field] = Array.from(picked);
+        sbUser("PATCH", "titles?id=eq." + t.id, body, "return=minimal").then(function () {
+            t[field] = Array.from(picked);
+            showTags();
             panel.hidden = true;
-            showToast("Genres saved.");
+            showToast(noun.charAt(0).toUpperCase() + noun.slice(1) + "s saved.");
         }).catch(function (e) { showToast(e.message); });
     }));
     bar.appendChild(smallBtn("Cancel", function () { panel.hidden = true; }));
     panel.appendChild(grid);
     panel.appendChild(bar);
     wrap.appendChild(shown);
-    wrap.appendChild(smallBtn("Edit genres", function () { panel.hidden = !panel.hidden; }));
+    wrap.appendChild(smallBtn("Edit " + noun + "s", function () { panel.hidden = !panel.hidden; }));
     wrap.appendChild(panel);
     return wrap;
+}
+
+/* The genre card and the format card of one series (My uploads and Admin) */
+function genreEditor(t) {
+    const both = makeEl("div", "");
+    both.appendChild(tagEditor(t, "genres", GENRE_OPTIONS, "genre"));
+    both.appendChild(tagEditor(t, "formats", FORMAT_OPTIONS, "format"));
+    return both;
 }
 
 let myFilter = "All";
@@ -3696,7 +3788,7 @@ function loadMyUploads() {
     const session = currentSession();
     if (!box || !isSignedIn() || !session || !session.user) { return; }
     Promise.all([
-        sbUser("GET", "titles?uploaded_by=eq." + session.user.id + "&select=id,name,status,genres,approved,views,cover,chapters(id,number,title,pages,approved,publish_at)&order=added.desc"),
+        sbUser("GET", "titles?uploaded_by=eq." + session.user.id + "&select=id,name,status,genres,formats,approved,views,cover,chapters(id,number,title,pages,approved,publish_at)&order=added.desc"),
         sbUser("GET", "chapter_changes?select=chapter_id,pages").catch(function () { return []; })
     ]).then(function (both) {
         const rows = both[0];
@@ -5583,7 +5675,7 @@ if (document.getElementById("admin-root")) {
             seriesPanel.textContent = "";
             reportsPanel.textContent = "";
             reviewPanel.appendChild(smallBtn("Refresh the list", function () { load(); loadUsage(); }));
-            sbUser("GET", "titles?select=id,name,approved,author,artist,license,ai,source,summary,genres,cover,views,uploaded_by,added,chapters(id,number,title,pages,approved,publish_at)&order=added.desc").then(function (titles) {
+            sbUser("GET", "titles?select=id,name,approved,author,artist,license,ai,source,summary,genres,formats,cover,views,uploaded_by,added,chapters(id,number,title,pages,approved,publish_at)&order=added.desc").then(function (titles) {
                 const pending = titles.filter(function (t) { return !t.approved; });
                 const approvable = pending.filter(function (t) { return t.chapters.length > 0; });
                 const chapterOnly = titles.filter(function (t) { return t.approved && t.chapters.some(function (c) { return !c.approved; }); });

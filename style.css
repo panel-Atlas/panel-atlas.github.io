@@ -3259,3 +3259,4 @@ a.notification-item:hover{background:rgba(127,127,127,.15)}
 :root[data-theme="light"] .news-chip.news-announcement{background:#dbe7ff;color:#1a56b8}
 
 :root[data-theme] .np-card.new{border-left:4px solid #e5322d}
+.d-chips[hidden],.d-heading[hidden]{display:none}
