@@ -1235,7 +1235,7 @@ if (libraryTabs) {
             button.type = "button";
             button.className = "lib-cat" + (c[0] === activeCat ? " active" : "");
             button.textContent = c[1];
-            button.addEventListener("click", function () { activeCat = c[0]; renderLibrary(); });
+            button.addEventListener("click", function () { activeCat = c[0]; renderLibrary(); renderUpdates(); });
             catBox.appendChild(button);
         });
         if (getFolders().length < 3) {
@@ -1250,6 +1250,7 @@ if (libraryTabs) {
                 folders.push({ id: "f" + Date.now(), name: name });
                 saveData("mp_folders", folders);
                 renderLibrary();
+                renderUpdates();
             });
             catBox.appendChild(add);
         }
@@ -1274,6 +1275,7 @@ if (libraryTabs) {
                 saveData("mp_folders", getFolders().filter(function (f) { return f.id !== folder.id; }));
                 activeCat = "all";
                 renderLibrary();
+                renderUpdates();
             });
             listBox.appendChild(del);
         }
@@ -1356,7 +1358,9 @@ if (libraryTabs) {
         const stats = getStats();
         let any = false;
         getLibrary().forEach(function (id) {
-            if (catsOf(id).indexOf("trash") !== -1) { return; }
+            /* Same categories as the Library tab: All hides Trash, the others show only their own titles */
+            const cats = catsOf(id);
+            if (activeCat === "all" ? cats.indexOf("trash") !== -1 : cats.indexOf(activeCat) === -1) { return; }
             const item = titleItem(id);
             if (!item) { return; }
             const unread = item.chapters.filter(function (c) { return stats.read.indexOf(id + "-ch" + c.number) === -1; });
@@ -1386,7 +1390,9 @@ if (libraryTabs) {
             box.appendChild(card);
         });
         if (!any) {
-            box.innerHTML = '<div class="empty-state"><p><b>You are all caught up.</b></p><p>Titles in your library with chapters you have not read show here.</p></div>';
+            box.innerHTML = activeCat === "all"
+                ? '<div class="empty-state"><p><b>You are all caught up.</b></p><p>Titles in your library with chapters you have not read show here.</p></div>'
+                : '<div class="empty-state"><p><b>No updates here.</b></p><p>Nothing in this list has chapters you have not read.</p></div>';
         }
     }
 
@@ -1440,6 +1446,8 @@ if (libraryTabs) {
         button.addEventListener("click", function () {
             libTabButtons.forEach(function (other) { other.classList.toggle("active", other === button); });
             document.querySelectorAll("[data-libpanel]").forEach(function (panel) { panel.hidden = panel.dataset.libpanel !== button.dataset.lib; });
+            /* The category bar is shared by Library and Updates; History does not use it */
+            catBox.hidden = button.dataset.lib === "history";
             if (button.dataset.lib === "updates") { renderUpdates(); }
             if (button.dataset.lib === "history") { renderHistory(); }
         });
