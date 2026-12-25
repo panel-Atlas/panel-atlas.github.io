@@ -1363,7 +1363,9 @@ if (libraryTabs) {
             if (activeCat === "all" ? cats.indexOf("trash") !== -1 : cats.indexOf(activeCat) === -1) { return; }
             const item = titleItem(id);
             if (!item) { return; }
-            const unread = item.chapters.filter(function (c) { return stats.read.indexOf(id + "-ch" + c.number) === -1; });
+            /* Updates are the chapters after the furthest one you finished, the same rule the Progress line uses */
+            const furthest = furthestRead(stats, id, item);
+            const unread = item.chapters.filter(function (c) { return c.number > furthest; });
             if (!unread.length) { return; }
             any = true;
             const card = document.createElement("div");
@@ -2008,6 +2010,24 @@ function seriesChapters(stats, id, item) {
         return item.chapters.filter(function (c) { return c.number <= furthest; }).length;
     }
     return Object.keys(done).length;
+}
+
+/* The furthest chapter number you finished in a series (marked read, or 80% of its pages seen), or 0.
+   Same rule as Progress: everything before it counts as read too. */
+function furthestRead(stats, id, item) {
+    item = item || (window.TITLES || []).find(function (t) { return t.id === id; });
+    if (!item || !item.chapters) { return 0; }
+    const prefix = id + "-ch";
+    const marked = {};
+    stats.read.forEach(function (key) { if (key.indexOf(prefix) === 0) { marked[key] = true; } });
+    let furthest = 0;
+    item.chapters.forEach(function (c) {
+        const key = prefix + c.number;
+        const total = Array.isArray(c.pages) ? c.pages.length : 0;
+        const seen = Number(stats.pg[key]) || 0;
+        if ((marked[key] || (total > 0 && seen >= Math.ceil(total * 0.8))) && c.number > furthest) { furthest = c.number; }
+    });
+    return furthest;
 }
 
 /* Levels. Level 0 is a guest (not signed in). Signing in starts you at level 1. */
