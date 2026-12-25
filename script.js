@@ -1314,7 +1314,7 @@ if (libraryTabs) {
                 info.appendChild(textEl("span", "lib-rating", Number(item.rating).toFixed(1) + " ★"));
             }
             info.appendChild(textEl("div", "lib-line", "Last Read At: " + (hist ? agoText(hist.time) : "never")));
-            info.appendChild(textEl("div", "lib-line", "Novel Updated: " + (item ? agoText(Date.parse(item.updated)) : "unknown")));
+            info.appendChild(textEl("div", "lib-line", "Novel Updated: " + ((item && updatedText(item)) || "unknown")));
             const progress = textEl("div", "lib-progress", "Progress: " + done + "/" + total);
             const bar = document.createElement("div");
             bar.className = "pf-bar";
@@ -1375,7 +1375,7 @@ if (libraryTabs) {
             name.textContent = item.name;
             info.appendChild(name);
             info.appendChild(textEl("div", "lib-line", unread.length + (unread.length === 1 ? " chapter" : " chapters") + " you have not read"));
-            info.appendChild(textEl("div", "lib-line", "Updated: " + agoText(Date.parse(item.updated))));
+            info.appendChild(textEl("div", "lib-line", "Updated: " + (updatedText(item) || "unknown")));
             const next = document.createElement("a");
             next.className = "lib-go lib-go-solo";
             next.href = chapterHref(id, unread[0].number);
@@ -4134,13 +4134,68 @@ function readerTagsAdmin(t) {
     return wrap;
 }
 
+/* Admin only: change the day a series was added (shown as Released) and the day it was last updated */
+function dateEditor(t) {
+    const wrap = makeEl("div", "");
+    const shown = makeEl("div", "adm-shown");
+    function showDates() {
+        shown.textContent = "";
+        shown.appendChild(makeEl("span", "adm-tag", "Released: " + (releasedText(t) || "none")));
+        shown.appendChild(makeEl("span", "adm-tag", "Updated: " + (updatedText(t) || "none")));
+    }
+    showDates();
+    const panel = makeEl("div", "adm-gbox");
+    panel.hidden = true;
+    function dayField(label, value) {
+        const row = makeEl("label", "pf-label", label);
+        const input = document.createElement("input");
+        input.type = "date";
+        input.className = "pf-input";
+        input.value = String(value || "").slice(0, 10);
+        row.appendChild(input);
+        return { row: row, input: input };
+    }
+    const added = dayField("Released (day it was added)", t.added);
+    const updated = dayField("Last updated", t.updated || t.added);
+    panel.appendChild(added.row);
+    panel.appendChild(updated.row);
+    panel.appendChild(makeEl("p", "note", "Updated shows as Today, 3 days ago, 2 weeks ago and so on. A Completed series always shows Completed."));
+    const bar = makeEl("div", "rv-actions");
+    bar.appendChild(smallBtn("Save dates", function () {
+        const a = added.input.value;
+        const u = updated.input.value;
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(a) || !/^\d{4}-\d{2}-\d{2}$/.test(u)) { showToast("Pick both dates."); return; }
+        if (u < a) { showToast("Updated cannot be before Released."); return; }
+        const body = { added: a, updated: u };
+        /* Old series store only a year as Released: keep that year in step with the new day */
+        if (/^\d{4}$/.test(String(t.released || "")) && t.released !== a.slice(0, 4)) { body.released = a.slice(0, 4); }
+        sbUser("PATCH", "titles?id=eq." + t.id, body, "return=minimal").then(function () {
+            t.added = a;
+            t.updated = u;
+            if (body.released) { t.released = body.released; }
+            showDates();
+            panel.hidden = true;
+            showToast("Dates saved.");
+        }).catch(function (e) { showToast(e.message); });
+    }));
+    bar.appendChild(smallBtn("Cancel", function () { panel.hidden = true; added.input.value = String(t.added || "").slice(0, 10); updated.input.value = String(t.updated || t.added || "").slice(0, 10); }));
+    panel.appendChild(bar);
+    wrap.appendChild(shown);
+    wrap.appendChild(smallBtn("Edit dates", function () { panel.hidden = !panel.hidden; }));
+    wrap.appendChild(panel);
+    return wrap;
+}
+
 /* The genre card, the format card and the tag card of one series (My uploads and Admin) */
 function genreEditor(t, isAdminCard) {
     const both = makeEl("div", "");
     both.appendChild(tagEditor(t, "genres", GENRE_OPTIONS, "genre"));
     both.appendChild(tagEditor(t, "formats", FORMAT_OPTIONS, "format"));
     both.appendChild(creatorTagEditor(t));
-    if (isAdminCard) { both.appendChild(readerTagsAdmin(t)); }
+    if (isAdminCard) {
+        both.appendChild(readerTagsAdmin(t));
+        both.appendChild(dateEditor(t));
+    }
     return both;
 }
 
@@ -6037,7 +6092,7 @@ if (document.getElementById("admin-root")) {
             seriesPanel.textContent = "";
             reportsPanel.textContent = "";
             reviewPanel.appendChild(smallBtn("Refresh the list", function () { load(); loadUsage(); }));
-            sbUser("GET", "titles?select=id,name,approved,author,artist,license,ai,source,summary,genres,formats,tags,cover,views,uploaded_by,added,chapters(id,number,title,pages,approved,publish_at)&order=added.desc").then(function (titles) {
+            sbUser("GET", "titles?select=id,name,approved,author,artist,license,ai,source,summary,genres,formats,tags,cover,views,uploaded_by,released,added,updated,chapters(id,number,title,pages,approved,publish_at)&order=added.desc").then(function (titles) {
                 const pending = titles.filter(function (t) { return !t.approved; });
                 const approvable = pending.filter(function (t) { return t.chapters.length > 0; });
                 const chapterOnly = titles.filter(function (t) { return t.approved && t.chapters.some(function (c) { return !c.approved; }); });
