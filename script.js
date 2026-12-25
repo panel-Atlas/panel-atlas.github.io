@@ -699,6 +699,8 @@ if (novelList) {
     /* The only place the list is filtered: runs when Apply Filters is pressed */
     function applyState(state) {
         applied = state;
+        /* Keep the filters for this visit, so a reload or the Back button does not lose them */
+        try { sessionStorage.setItem("mp_filter_state", JSON.stringify(state)); } catch (error) { /* storage blocked */ }
 
         const text = state.text.toLowerCase();
         const chapterLimit = readNumber(state.chapterCount);
@@ -919,6 +921,17 @@ if (novelList) {
         writeState(EMPTY_STATE);
         commit();
     });
+
+    /* Come back with the filters you had, unless a link brought its own (genre, format, tag, type, status, length, ai, sort) */
+    const hasLinkFilter = ["genre", "format", "tag", "type", "status", "length", "ai", "sort"].some(function (key) {
+        return !!new URLSearchParams(window.location.search).get(key);
+    });
+    if (!hasLinkFilter) {
+        try {
+            const saved = JSON.parse(sessionStorage.getItem("mp_filter_state") || "null");
+            if (saved && typeof saved === "object") { writeState(Object.assign({}, EMPTY_STATE, saved)); }
+        } catch (error) { /* nothing saved, or storage blocked */ }
+    }
 
     /* Open with a genre already included, e.g. filter.html?genre=action */
     const wanted = new URLSearchParams(window.location.search).get("genre");
@@ -1450,12 +1463,19 @@ if (libraryTabs) {
             document.querySelectorAll("[data-libpanel]").forEach(function (panel) { panel.hidden = panel.dataset.libpanel !== button.dataset.lib; });
             /* The category bar is shared by Library and Updates; History does not use it */
             catBox.hidden = button.dataset.lib === "history";
+            /* Remember the tab in the address, so a reload stays on it (library.html#history) */
+            try { window.history.replaceState(null, "", button.dataset.lib === "library" ? window.location.pathname + window.location.search : "#" + button.dataset.lib); } catch (error) { /* ignore */ }
             if (button.dataset.lib === "updates") { renderUpdates(); }
             if (button.dataset.lib === "history") { renderHistory(); }
         });
     });
 
     renderLibrary();
+
+    /* Open the tab named in the address, e.g. library.html#history */
+    const wantedTab = (window.location.hash || "").slice(1);
+    const startTab = libTabButtons.find(function (button) { return button.dataset.lib === wantedTab; });
+    if (startTab && wantedTab !== "library") { startTab.click(); }
 }
 
 /* ---------- Settings page ---------- */
