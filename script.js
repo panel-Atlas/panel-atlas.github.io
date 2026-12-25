@@ -241,10 +241,14 @@ function tagVotesFor(level) {
 }
 /* Tags that match what was typed: names that start with it first, then words that start with it, then the rest */
 function tagMatches(typed, skip) {
+    return listMatches(typed, TAG_OPTIONS, skip, 8);
+}
+/* The same ranking for any list of names (tags, genres, formats) */
+function listMatches(typed, list, skip, max) {
     const needle = typed.trim().toLowerCase();
     if (!needle) { return []; }
     const found = [];
-    TAG_OPTIONS.forEach(function (name) {
+    list.forEach(function (name) {
         if (skip && skip(name)) { return; }
         const low = name.toLowerCase();
         let rank = -1;
@@ -254,7 +258,7 @@ function tagMatches(typed, skip) {
         if (rank >= 0) { found.push({ name: name, rank: rank }); }
     });
     found.sort(function (a, b) { return a.rank - b.rank || a.name.localeCompare(b.name); });
-    return found.slice(0, 8).map(function (x) { return x.name; });
+    return found.slice(0, max).map(function (x) { return x.name; });
 }
 /* A search box that suggests tags while you type. Picking one calls onPick(name). skip(name) hides tags already chosen. */
 function tagBox(placeholder, skip, onPick) {
@@ -975,12 +979,19 @@ if (novelList) {
         const listStart = inList ? Math.max(afterColon, typed.lastIndexOf(",") + 1) : 0;
         const word = (inList ? typed.slice(listStart).replace(/[+-]\s*$/, "") : typed).trim();
         searchTagBox.textContent = "";
-        const found = word.length >= 2 ? tagMatches(word, function (name) { return !!tagPick[formatSlug(name)]; }).slice(0, 4) : [];
-        found.forEach(function (name) {
+        /* tags, genres and formats that match what is typed (best matches first, a few of each) */
+        const found = [];
+        if (word.length >= 2) {
+            tagMatches(word, function (name) { return !!tagPick[formatSlug(name)]; }).slice(0, 3).forEach(function (name) { found.push({ kind: "tag", name: name }); });
+            listMatches(word, GENRE_OPTIONS, function (name) { const b = genreButton(formatSlug(name)); return !b || b.dataset.state !== "off"; }, 2).forEach(function (name) { found.push({ kind: "genre", name: name }); });
+            listMatches(word, FORMAT_OPTIONS, function (name) { const b = formatButton(formatSlug(name)); return !b || b.dataset.state !== "off"; }, 2).forEach(function (name) { found.push({ kind: "format", name: name }); });
+        }
+        found.slice(0, 6).forEach(function (hit) {
+            const name = hit.name;
             const option = document.createElement("button");
             option.type = "button";
             option.className = "tag-opt";
-            option.textContent = "Tag: " + name;
+            option.textContent = { tag: "Tag: ", genre: "Genre: ", format: "Format: " }[hit.kind] + name;
             option.addEventListener("mousedown", function (event) { event.preventDefault(); });
             option.addEventListener("click", function () {
                 if (inList) {
@@ -990,8 +1001,9 @@ if (novelList) {
                     searchInput.focus();
                     return;
                 }
-                tagPick[formatSlug(name)] = "include";
-                drawTagPick();
+                if (hit.kind === "genre") { setGenreState(genreButton(formatSlug(name)), "include"); }
+                else if (hit.kind === "format") { setGenreState(formatButton(formatSlug(name)), "include"); }
+                else { tagPick[formatSlug(name)] = "include"; drawTagPick(); }
                 searchInput.value = "";
                 searchTagBox.hidden = true;
                 commit();
