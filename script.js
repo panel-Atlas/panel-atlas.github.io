@@ -912,6 +912,7 @@ if (novelList) {
 
     panel.addEventListener("submit", function (event) {
         event.preventDefault();
+        absorbTagQuery();
         commit();
         setPanel(false);
         resultCount.scrollIntoView({ block: "start" });
@@ -920,6 +921,86 @@ if (novelList) {
     resetButton.addEventListener("click", function () {
         writeState(EMPTY_STATE);
         commit();
+    });
+
+    /* The name box also understands a tag list: "tag: magic+, romance+, war-"  (+ include, - leave out, no sign = include).
+       Text before "tag:" is still a name search, e.g. "dragon tag: magic+". */
+    function parseTagQuery(text) {
+        const match = /(^|\s)tags?\s*:\s*([\s\S]*)$/i.exec(text);
+        if (!match) { return null; }
+        const found = [];
+        const unknown = [];
+        match[2].split(",").forEach(function (piece) {
+            let word = piece.trim();
+            if (!word) { return; }
+            let state = "include";
+            if (/[+]$/.test(word)) { word = word.slice(0, -1).trim(); }
+            else if (/[-]$/.test(word)) { state = "exclude"; word = word.slice(0, -1).trim(); }
+            if (!word) { return; }
+            const slug = formatSlug(word);
+            if (TAG_BY_SLUG[slug]) { found.push({ kind: "tag", slug: slug, state: state }); return; }
+            /* a genre or a format name works too, e.g. "tag: romance+" */
+            if (genreButton(slug)) { found.push({ kind: "genre", slug: slug, state: state }); return; }
+            if (formatButton(slug)) { found.push({ kind: "format", slug: slug, state: state }); return; }
+            const near = tagMatches(word);
+            if (near.length === 1) { found.push({ kind: "tag", slug: formatSlug(near[0]), state: state }); } else { unknown.push(piece.trim()); }
+        });
+        return { rest: text.slice(0, match.index).trim(), found: found, unknown: unknown };
+    }
+    /* Turn a "tag:" list in the name box into chips, and keep only the name part in the box. Words that are not a tag are dropped with a note. */
+    function absorbTagQuery() {
+        const parsed = parseTagQuery(searchInput.value);
+        if (!parsed) { return; }
+        parsed.found.forEach(function (tag) {
+            if (tag.kind === "genre") { setGenreState(genreButton(tag.slug), tag.state); }
+            else if (tag.kind === "format") { setGenreState(formatButton(tag.slug), tag.state); }
+            else { tagPick[tag.slug] = tag.state; }
+        });
+        drawTagPick();
+        searchInput.value = parsed.rest;
+        if (parsed.unknown.length) { showToast("Not a tag: " + parsed.unknown.join(", ")); }
+    }
+
+    /* Typing in the name box also suggests matching tags. Tapping one filters by that tag. */
+    const searchTagBox = document.createElement("div");
+    searchTagBox.className = "tag-suggest search-tags";
+    searchTagBox.hidden = true;
+    searchInput.parentNode.insertAdjacentElement("afterend", searchTagBox);
+    searchInput.addEventListener("input", function () {
+        const typed = searchInput.value;
+        const listMatch = /(^|\s)tags?\s*:/i.exec(typed);
+        const inList = !!listMatch;
+        /* inside a "tag:" list, suggest for the word being typed after the last comma */
+        const afterColon = inList ? typed.indexOf(":", listMatch.index) + 1 : 0;
+        const listStart = inList ? Math.max(afterColon, typed.lastIndexOf(",") + 1) : 0;
+        const word = (inList ? typed.slice(listStart).replace(/[+-]\s*$/, "") : typed).trim();
+        searchTagBox.textContent = "";
+        const found = word.length >= 2 ? tagMatches(word, function (name) { return !!tagPick[formatSlug(name)]; }).slice(0, 4) : [];
+        found.forEach(function (name) {
+            const option = document.createElement("button");
+            option.type = "button";
+            option.className = "tag-opt";
+            option.textContent = "Tag: " + name;
+            option.addEventListener("mousedown", function (event) { event.preventDefault(); });
+            option.addEventListener("click", function () {
+                if (inList) {
+                    /* put the full name in place of the half-typed word, keep typing for more */
+                    searchInput.value = typed.slice(0, listStart) + " " + name + "+";
+                    searchTagBox.hidden = true;
+                    searchInput.focus();
+                    return;
+                }
+                tagPick[formatSlug(name)] = "include";
+                drawTagPick();
+                searchInput.value = "";
+                searchTagBox.hidden = true;
+                commit();
+                setPanel(false);
+                resultCount.scrollIntoView({ block: "start" });
+            });
+            searchTagBox.appendChild(option);
+        });
+        searchTagBox.hidden = found.length === 0;
     });
 
     /* Come back with the filters you had, unless a link brought its own (genre, format, tag, type, status, length, ai, sort) */

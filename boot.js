@@ -11,6 +11,21 @@
         document.body.appendChild(script);
     }
 
+    /* The day shown as "Updated": the saved day, or the day a scheduled chapter went live if that is later */
+    function updatedDay(row) {
+        var best = row.updated || "";
+        var now = Date.now();
+        (row.chapters || []).forEach(function (c) {
+            if (!c.publish_at) { return; }
+            var when = new Date(c.publish_at);
+            if (isNaN(when.getTime()) || when.getTime() > now) { return; }
+            var pad = function (n) { return (n < 10 ? "0" : "") + n; };
+            var day = when.getFullYear() + "-" + pad(when.getMonth() + 1) + "-" + pad(when.getDate());
+            if (day > best) { best = day; }
+        });
+        return best;
+    }
+
     function shape(rows) {
         return rows.map(function (row) {
             return {
@@ -21,7 +36,7 @@
                 license: row.license || "", source: row.source || "", ai: row.ai || "",
                 links: Array.isArray(row.links) ? row.links : [],
                 cover: row.cover || null, uploaded_by: row.uploaded_by || null,
-                added: row.added, updated: row.updated,
+                added: row.added, updated: updatedDay(row),
                 rating: Number(row.rating) || 0, reviews: row.reviews || 0, views: row.views || 0,
                 chapters: (row.chapters || []).slice().sort(function (a, b) { return a.number - b.number; })
             };
@@ -31,7 +46,7 @@
     function fetchTitles(ms) {
         var stop = new AbortController();
         var timer = setTimeout(function () { stop.abort(); }, ms);
-        return fetch(window.SUPABASE.url + "/rest/v1/titles?select=*,chapters(number,title,pages)&approved=eq.true&chapters.approved=eq.true&order=added.desc", {
+        return fetch(window.SUPABASE.url + "/rest/v1/titles?select=*,chapters(number,title,pages,publish_at)&approved=eq.true&chapters.approved=eq.true&order=added.desc", {
             headers: { apikey: window.SUPABASE.key, Authorization: "Bearer " + window.SUPABASE.key },
             signal: stop.signal
         }).then(function (response) {
