@@ -39,4 +39,6 @@ create trigger tag_votes_guard before insert on public.tag_votes for each row ex
 -- 4. Counts per series and tag (what the site reads)
 create view public.tag_counts as
   select title_id, tag, count(*)::int as votes from public.tag_votes group by title_id, tag;
+-- Run the view with the reader's own rights (fixes the Supabase 'security definer view' warning)
+alter view public.tag_counts set (security_invoker = true);
 grant select on public.tag_counts to anon, authenticated;
