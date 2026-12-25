@@ -17,7 +17,7 @@
                 id: row.id, name: row.name, type: row.type, status: row.status,
                 author: row.author || "Unknown", artist: row.artist || "Unknown",
                 released: row.released || "", language: row.language || "",
-                genres: row.genres || [], formats: row.formats || [], summary: row.summary || "",
+                genres: row.genres || [], formats: row.formats || [], tags: row.tags || [], summary: row.summary || "",
                 license: row.license || "", source: row.source || "", ai: row.ai || "",
                 links: Array.isArray(row.links) ? row.links : [],
                 cover: row.cover || null, uploaded_by: row.uploaded_by || null,

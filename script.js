@@ -233,6 +233,98 @@ function slugOf(name) {
 /* The lists used by the creator form, the edit cards and the Admin */
 const GENRE_OPTIONS = ["Action", "Adventure", "Comedy", "Crime", "Drama", "Fantasy", "Historical", "Horror", "Isekai", "Martial Arts", "Mystery", "Psychological", "Romance", "School Life", "Sci-Fi", "Slice of Life", "Sports", "Superhero", "Supernatural", "Thriller", "Tragedy", "Wuxia", "Xianxia", "Xuanhuan"];
 const FORMAT_OPTIONS = ["Full Color", "Black & White", "Long Strip", "4-koma", "Adaptation", "Anthology"];
+const TAG_OPTIONS = ["Medieval", "Modern Day", "Post-Apocalyptic", "Dystopian", "Cyberpunk", "Steampunk", "Space", "Virtual World", "Dungeon", "Kingdom", "Urban Fantasy", "Parallel World", "Underworld", "Academy", "Island", "Small Town", "Futuristic", "Wild West", "Reincarnation", "Time Travel", "Transported to Another World", "Villainess", "Revenge", "Survival", "Tournament", "Time Loop", "Regression", "Hidden Identity", "Amnesia", "Apocalypse", "Rags to Riches", "Quest", "Heist", "Conspiracy", "Betrayal", "Rebellion", "War", "Political Intrigue", "Royalty", "Contract", "Body Swap", "Fake Relationship", "Treasure Hunt", "Escape", "Curse", "Prophecy", "Chosen One", "Secret Organization", "Rivalry", "Game System", "Magic", "Cultivation", "Superpowers", "Dragons", "Demons", "Monsters", "Ghosts", "Vampires", "Zombies", "Gods", "Necromancy", "Mecha", "Robots", "Aliens", "Angels", "Elves", "Werewolves", "Witches", "Spirits", "Yokai", "Beast Tamer", "Swordsmanship", "Alchemy", "Summoning", "Shapeshifting", "Telepathy", "Immortality", "Artifacts", "Strong Female Lead", "Strong Male Lead", "Anti-Hero", "Villain Protagonist", "Genius", "Overpowered Main Character", "Weak to Strong", "Animals", "Child Protagonist", "Gender Swap", "Orphan", "Siblings", "Twins", "Ensemble Cast", "Mentor", "Pets", "Talking Animals", "Cold Protagonist", "Clumsy Protagonist", "Elderly Protagonist", "Cooking", "Music", "Medical", "Office Life", "Art", "Gaming", "Detective", "Police", "Military", "Idol", "Delinquents", "Business", "Fashion", "Photography", "Travel", "Farming", "Teacher", "Lawyer", "Courtroom", "Journalism", "Theatre", "Dance", "Football", "Basketball", "Baseball", "Boxing", "Swimming", "Racing", "Board Games", "Esports", "Mafia", "Assassin", "Pirates", "Samurai", "Ninja", "Knights", "Hunters", "Thieves", "Love Triangle", "Enemies to Lovers", "Childhood Friends", "Arranged Marriage", "Slow Burn", "Age Gap", "Unrequited Love", "First Love", "Marriage", "Dark", "Wholesome", "Heartwarming", "Tearjerker", "Bittersweet", "Cozy", "Lighthearted", "Satire", "Parody", "Dark Comedy", "Slapstick", "Suspense", "Surreal", "Philosophical", "Inspirational", "Fast-Paced", "Family", "Friendship", "Coming of Age", "Found Family", "Grief", "Redemption", "Identity", "Class Difference", "Social Issues", "Politics", "Religion", "Mythology", "Folklore", "Technology", "Artificial Intelligence", "Memory"];
+const MAX_CREATOR_TAGS = 8;
+/* How many tag votes a reader may use on one series, by level. Below level 2 a reader cannot vote. */
+function tagVotesFor(level) {
+    return { 2: 5, 3: 10, 4: 15, 5: 20 }[level] || 0;
+}
+/* Tags that match what was typed: names that start with it first, then words that start with it, then the rest */
+function tagMatches(typed, skip) {
+    const needle = typed.trim().toLowerCase();
+    if (!needle) { return []; }
+    const found = [];
+    TAG_OPTIONS.forEach(function (name) {
+        if (skip && skip(name)) { return; }
+        const low = name.toLowerCase();
+        let rank = -1;
+        if (low.indexOf(needle) === 0) { rank = 0; }
+        else if (low.split(/[^a-z0-9]+/).some(function (word) { return word.indexOf(needle) === 0; })) { rank = 1; }
+        else if (low.indexOf(needle) !== -1) { rank = 2; }
+        if (rank >= 0) { found.push({ name: name, rank: rank }); }
+    });
+    found.sort(function (a, b) { return a.rank - b.rank || a.name.localeCompare(b.name); });
+    return found.slice(0, 8).map(function (x) { return x.name; });
+}
+/* A search box that suggests tags while you type. Picking one calls onPick(name). skip(name) hides tags already chosen. */
+function tagBox(placeholder, skip, onPick) {
+    const wrap = document.createElement("div");
+    wrap.className = "tag-box";
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "pf-input tag-input";
+    input.placeholder = placeholder;
+    input.setAttribute("aria-label", placeholder);
+    input.setAttribute("autocomplete", "off");
+    input.setAttribute("autocapitalize", "off");
+    const list = document.createElement("div");
+    list.className = "tag-suggest";
+    list.hidden = true;
+    function pick(name) {
+        onPick(name);
+        input.value = "";
+        show();
+    }
+    function show() {
+        const typed = input.value.trim();
+        list.textContent = "";
+        if (!typed) { list.hidden = true; return; }
+        const found = tagMatches(typed, skip);
+        if (!found.length) {
+            const none = document.createElement("p");
+            none.className = "note";
+            none.textContent = "No tag matches. Tags come from the list.";
+            list.appendChild(none);
+        }
+        found.forEach(function (name) {
+            const option = document.createElement("button");
+            option.type = "button";
+            option.className = "tag-opt";
+            option.textContent = name;
+            option.addEventListener("mousedown", function (event) { event.preventDefault(); });
+            option.addEventListener("click", function () { pick(name); input.focus(); });
+            list.appendChild(option);
+        });
+        list.hidden = false;
+    }
+    input.addEventListener("input", show);
+    input.addEventListener("keydown", function (event) {
+        if (event.key === "Enter") {
+            event.preventDefault();
+            const found = tagMatches(input.value, skip);
+            if (found.length) { pick(found[0]); }
+        } else if (event.key === "Escape") {
+            input.value = "";
+            show();
+        }
+    });
+    wrap.appendChild(input);
+    wrap.appendChild(list);
+    return { el: wrap, input: input };
+}
+/* A row of chosen tags, each with a cross to remove it. Used by the creator form and the edit card. */
+function drawTagChips(box, set, onChange) {
+    box.textContent = "";
+    Array.from(set).forEach(function (name) {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "rep-reason active";
+        chip.textContent = name + " \u2715";
+        chip.setAttribute("aria-label", "Remove tag " + name);
+        chip.addEventListener("click", function () { set.delete(name); drawTagChips(box, set, onChange); if (onChange) { onChange(); } });
+        box.appendChild(chip);
+    });
+}
 /* Same idea for formats, which can hold a "&" (Black & White) */
 function formatSlug(name) {
     return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
@@ -346,6 +438,9 @@ if (filterListBox) {
         card.dataset.length = isOneShot(item) ? "oneshot" : "series";
         card.dataset.genres = item.genres.map(slugOf).join(" ");
         card.dataset.formats = (item.formats || []).map(formatSlug).join(" ");
+        card.dataset.id = item.id;
+        card.dataset.ctags = (item.tags || []).map(formatSlug).join(" ");
+        card.dataset.rtags = "";
         card.dataset.added = item.added;
         card.dataset.updated = item.updated;
         card.dataset.views = String(item.views || 0);
@@ -441,7 +536,8 @@ if (novelList) {
     const EMPTY_STATE = {
         text: "", status: "all", ai: "all", length: "all", type: "all", sort: "added", direction: "desc",
         chapterMode: "min", chapterCount: "", rating: "0", reviews: "0",
-        genreMode: "and", genres: {}, formatMode: "and", formats: {}
+        genreMode: "and", genres: {}, formatMode: "and", formats: {},
+        tagMode: "and", tagSource: "both", tags: {}
     };
 
     /* The filters that are currently applied to the list */
@@ -493,6 +589,42 @@ if (novelList) {
         button.setAttribute("aria-label", button.querySelector(".tri-name").textContent + ": " + STATE_WORDS[state]);
     }
 
+    /* Tags: a search box adds them here. slug -> "include" or "exclude" */
+    const TAG_BY_SLUG = {};
+    TAG_OPTIONS.forEach(function (name) { TAG_BY_SLUG[formatSlug(name)] = name; });
+    let tagPick = {};
+    const tagPickedBox = document.getElementById("tag-picked");
+    const tagSearchHolder = document.getElementById("tag-search");
+
+    function drawTagPick() {
+        if (!tagPickedBox) { return; }
+        tagPickedBox.textContent = "";
+        Object.keys(tagPick).forEach(function (slug) {
+            const out = tagPick[slug] === "exclude";
+            const chip = document.createElement("button");
+            chip.type = "button";
+            chip.className = "rep-reason" + (out ? " tag-not" : " active");
+            chip.textContent = (out ? "Not " : "") + (TAG_BY_SLUG[slug] || slug) + " \u2715";
+            chip.setAttribute("aria-label", (TAG_BY_SLUG[slug] || slug) + ": " + (out ? "excluded, tap to remove" : "included, tap to exclude"));
+            chip.addEventListener("click", function () {
+                if (tagPick[slug] === "include") { tagPick[slug] = "exclude"; } else { delete tagPick[slug]; }
+                drawTagPick();
+            });
+            tagPickedBox.appendChild(chip);
+        });
+    }
+    if (tagSearchHolder) {
+        tagSearchHolder.appendChild(tagBox("Search tags, e.g. magic", function (name) { return !!tagPick[formatSlug(name)]; }, function (name) {
+            tagPick[formatSlug(name)] = "include";
+            drawTagPick();
+        }).el);
+    }
+    function tagsWith(state, wanted) {
+        const all = state.tags || {};
+        return Object.keys(all).filter(function (slug) { return all[slug] === wanted; });
+    }
+    function tagName(slug) { return TAG_BY_SLUG[slug] || slug; }
+
     /* Read the form into a plain object, and write an object back into the form */
     function readState() {
         const genres = {};
@@ -522,7 +654,10 @@ if (novelList) {
             genreMode: radioValue("genre-mode"),
             genres: genres,
             formatMode: radioValue("format-mode"),
-            formats: formats
+            formats: formats,
+            tagMode: radioValue("tag-mode"),
+            tagSource: radioValue("tag-source"),
+            tags: Object.assign({}, tagPick)
         };
     }
 
@@ -546,6 +681,10 @@ if (novelList) {
         formatButtons.forEach(function (button) {
             setGenreState(button, (state.formats || {})[button.dataset.format] || "off");
         });
+        setRadio("tag-mode", state.tagMode || "and");
+        setRadio("tag-source", state.tagSource || "both");
+        tagPick = Object.assign({}, state.tags || {});
+        drawTagPick();
     }
 
     function formatsWith(state, wanted) {
@@ -569,6 +708,9 @@ if (novelList) {
         const excluded = genresWith(state, "exclude");
         const formatIn = formatsWith(state, "include");
         const formatOut = formatsWith(state, "exclude");
+        const tagIn = tagsWith(state, "include");
+        const tagOut = tagsWith(state, "exclude");
+        const tagSource = state.tagSource || "both";
 
         let shown = 0;
 
@@ -576,6 +718,7 @@ if (novelList) {
             const title = card.querySelector(".novel-title").textContent.toLowerCase();
             const cardGenres = card.dataset.genres.split(" ");
             const cardFormats = (card.dataset.formats || "").split(" ");
+            const cardTags = (tagSource === "creator" ? card.dataset.ctags : tagSource === "reader" ? card.dataset.rtags : (card.dataset.ctags || "") + " " + (card.dataset.rtags || "")).split(" ");
 
             let visible = title.includes(text);
 
@@ -613,6 +756,14 @@ if (novelList) {
             }
             if (visible && formatOut.length > 0) {
                 visible = !formatOut.some(function (f) { return cardFormats.includes(f); });
+            }
+            if (visible && tagIn.length > 0) {
+                visible = (state.tagMode || "and") === "and"
+                    ? tagIn.every(function (tg) { return cardTags.includes(tg); })
+                    : tagIn.some(function (tg) { return cardTags.includes(tg); });
+            }
+            if (visible && tagOut.length > 0) {
+                visible = !tagOut.some(function (tg) { return cardTags.includes(tg); });
             }
 
             card.hidden = !visible;
@@ -713,6 +864,22 @@ if (novelList) {
                 formatIncluded.forEach(function (slug) { setGenreState(formatButton(slug), "off"); });
             });
         }
+        const sourceWord = { creator: "Creator tags", reader: "Reader tags" }[state.tagSource] || "Tags";
+        const tagIncluded = tagsWith(state, "include");
+        if (tagIncluded.length > 0) {
+            const joiner = (state.tagMode || "and") === "and" ? " and " : " or ";
+            addChip(sourceWord + ": " + tagIncluded.map(tagName).join(joiner), function () {
+                tagIncluded.forEach(function (slug) { delete tagPick[slug]; });
+                drawTagPick();
+            });
+        }
+        const tagExcluded = tagsWith(state, "exclude");
+        if (tagExcluded.length > 0) {
+            addChip("Not " + sourceWord.toLowerCase() + ": " + tagExcluded.map(tagName).join(", "), function () {
+                tagExcluded.forEach(function (slug) { delete tagPick[slug]; });
+                drawTagPick();
+            });
+        }
         const formatExcluded = formatsWith(state, "exclude");
         if (formatExcluded.length > 0) {
             addChip("Not format: " + formatExcluded.map(formatName).join(", "), function () {
@@ -768,6 +935,14 @@ if (novelList) {
         writeState(Object.assign({}, EMPTY_STATE, { formats: formats }));
     }
 
+    /* Or with a tag, e.g. filter.html?tag=time-travel */
+    const wantedTag = (new URLSearchParams(window.location.search).get("tag") || "").toLowerCase();
+    if (wantedTag && TAG_BY_SLUG[wantedTag]) {
+        const tags = {};
+        tags[wantedTag] = "include";
+        writeState(Object.assign({}, EMPTY_STATE, { tags: tags }));
+    }
+
     /* Or with a type already chosen, e.g. filter.html?type=manhwa */
     const wantedType = new URLSearchParams(window.location.search).get("type");
     if (wantedType && Array.from(typeSelect.options).some(function (o) { return o.value === wantedType.toLowerCase(); })) {
@@ -788,6 +963,18 @@ if (novelList) {
     }
 
     commit();
+
+    /* Reader tags come from the server after the page is up; filter again once they are here */
+    if (window.sbGet) {
+        window.sbGet("tag_counts?select=title_id,tag&limit=5000").then(function (rows) {
+            const byTitle = {};
+            (rows || []).forEach(function (row) {
+                (byTitle[row.title_id] = byTitle[row.title_id] || []).push(formatSlug(row.tag));
+            });
+            cards.forEach(function (card) { card.dataset.rtags = (byTitle[card.dataset.id] || []).join(" "); });
+            applyState(applied);
+        }).catch(function () {});
+    }
 }
 
 
@@ -2962,6 +3149,17 @@ if (document.getElementById("details-report-btn") && ACTIVE_TITLE) {
         formatChips.hidden = false;
         document.querySelector('[data-f="formats-head"]').hidden = false;
     }
+    const creatorChips = document.querySelector('[data-f="ctags"]');
+    if (creatorChips && (item.tags || []).length) {
+        item.tags.forEach(function (name) {
+            const chip = document.createElement("span");
+            chip.textContent = name;
+            creatorChips.appendChild(chip);
+        });
+        creatorChips.hidden = false;
+        document.querySelector('[data-f="ctags-head"]').hidden = false;
+    }
+    readerTags(item);
     const links = document.getElementById("chapter-links");
     item.chapters.slice().reverse().forEach(function (chapter) {
         const link = document.createElement("a");
@@ -3092,6 +3290,16 @@ if (creatorForm) {
     const chosen = new Set();
     const chosenFormats = new Set();
     const formatBox = document.getElementById("cr-formats");
+    const chosenTags = new Set();
+    const tagChipBox = document.getElementById("cr-tags");
+    const tagSearchBox = document.getElementById("cr-tag-search");
+    if (tagChipBox && tagSearchBox) {
+        tagSearchBox.appendChild(tagBox("Search tags, e.g. magic", function (name) { return chosenTags.has(name); }, function (name) {
+            if (chosenTags.size >= MAX_CREATOR_TAGS) { showToast("You can pick up to " + MAX_CREATOR_TAGS + " tags."); return; }
+            chosenTags.add(name);
+            drawTagChips(tagChipBox, chosenTags);
+        }).el);
+    }
     const genreBox = document.getElementById("cr-genres");
     const submit = document.getElementById("cr-submit");
     const problems = document.getElementById("cr-problems");
@@ -3235,7 +3443,11 @@ if (creatorForm) {
                 approved: false, uploaded_by: uid
             };
         };
-        const withFormats = function (row) { if (chosenFormats.size) { row.formats = Array.from(chosenFormats); } return row; };
+        const withFormats = function (row) {
+            if (chosenFormats.size) { row.formats = Array.from(chosenFormats); }
+            if (chosenTags.size) { row.tags = Array.from(chosenTags); }
+            return row;
+        };
         const withLinks = function (row) { const l = creatorLinks(); if (l.length) { row.links = l; } return row; };
         shrinkImage(cover, 700, 1024 * 1024).then(function (small) {
             return uploadToStorage(uid + "/" + slug + "/cover" + fileExt(small), small);
@@ -3276,6 +3488,8 @@ if (creatorForm) {
             showCreatorSection("mine");
             chosen.clear();
             chosenFormats.clear();
+            chosenTags.clear();
+            if (tagChipBox) { drawTagChips(tagChipBox, chosenTags); }
             document.querySelectorAll("#cr-genres .rep-reason, #cr-formats .rep-reason").forEach(function (chip) { chip.classList.remove("active"); chip.setAttribute("aria-pressed", "false"); });
             submit.textContent = "Submit for approval";
             check();
@@ -3728,6 +3942,86 @@ function uploadZipChapters(zf, uid, titleId, todo, setMsg) {
     return chain.then(function () { return done; }, function (error) { error.done = done; throw error; });
 }
 
+/* Reader tags on the details page. A level 2+ reader votes for a tag from the list; the first vote creates the tag. */
+function readerTags(item) {
+    const box = document.querySelector('[data-f="rtags"]');
+    const addBox = document.querySelector('[data-f="rtag-add"]');
+    const head = document.querySelector('[data-f="rtags-head"]');
+    if (!box || !addBox || !window.sbGet) { return; }
+    const session = currentSession();
+    const uid = isSignedIn() && session && session.user ? session.user.id : null;
+    const level = uid ? levelNow(currentXp(getStats())) : 0;
+    const limit = tagVotesFor(level);
+    const isOwner = !!uid && item.uploaded_by === uid;
+    const where = "title_id=eq." + encodeURIComponent(item.id);
+    let counts = {};
+    const mine = new Set();
+
+    function friendly(error) {
+        const m = /"message":"([^"]*)"/.exec(error.message || "");
+        return m ? m[1] : "Could not save the tag. Try again.";
+    }
+    function draw() {
+        box.textContent = "";
+        addBox.textContent = "";
+        const names = Object.keys(counts).sort(function (a, b) { return counts[b] - counts[a] || a.localeCompare(b); });
+        if (!names.length) { box.appendChild(makeEl("span", "note", "No reader tags yet")); }
+        names.forEach(function (name) {
+            const label = name + " \u00b7 " + counts[name];
+            if (limit > 0 && !isOwner) {
+                const chip = makeEl("button", "rtag" + (mine.has(name) ? " mine" : ""), label);
+                chip.type = "button";
+                chip.setAttribute("aria-pressed", mine.has(name) ? "true" : "false");
+                chip.setAttribute("aria-label", (mine.has(name) ? "Take back your vote for " : "Vote for ") + name);
+                chip.addEventListener("click", function () { toggle(name); });
+                box.appendChild(chip);
+            } else {
+                box.appendChild(makeEl("span", "", label));
+            }
+        });
+        if (!uid) {
+            addBox.appendChild(makeEl("p", "note", "Sign in and reach level 2 to add tags."));
+        } else if (isOwner) {
+            addBox.appendChild(makeEl("p", "note", "You cannot vote on your own series. Use creator tags."));
+        } else if (limit === 0) {
+            addBox.appendChild(makeEl("p", "note", "Reach level 2 to add tags. You are level " + level + "."));
+        } else {
+            addBox.appendChild(makeEl("p", "note", "Tag votes left: " + (limit - mine.size) + " of " + limit + ". Tap a tag to vote or take your vote back."));
+            addBox.appendChild(tagBox("Search tags to add, e.g. magic", function (name) { return mine.has(name); }, function (name) { toggle(name); }).el);
+        }
+    }
+    function toggle(name) {
+        if (mine.has(name)) {
+            sbUser("DELETE", "tag_votes?" + where + "&user_id=eq." + uid + "&tag=eq." + encodeURIComponent(name), null, "return=minimal").then(function () {
+                mine.delete(name);
+                counts[name] = (counts[name] || 1) - 1;
+                if (counts[name] <= 0) { delete counts[name]; }
+                draw();
+            }).catch(function (error) { showToast(friendly(error)); });
+            return;
+        }
+        if (mine.size >= limit) { showToast("You used all " + limit + " tag votes on this series."); return; }
+        sbUser("POST", "tag_votes", { title_id: item.id, user_id: uid, tag: name }, "return=minimal").then(function () {
+            mine.add(name);
+            counts[name] = (counts[name] || 0) + 1;
+            draw();
+        }).catch(function (error) { showToast(friendly(error)); });
+    }
+    Promise.all([
+        window.sbGet("tag_counts?" + where + "&select=tag,votes"),
+        uid ? sbUser("GET", "tag_votes?" + where + "&user_id=eq." + uid + "&select=tag") : Promise.resolve([])
+    ]).then(function (result) {
+        (result[0] || []).forEach(function (row) { counts[row.tag] = row.votes; });
+        (result[1] || []).forEach(function (row) { mine.add(row.tag); });
+        draw();
+    }).catch(function () {
+        /* No reader tags can be loaded: hide the section instead of showing a broken one */
+        if (head) { head.hidden = true; }
+        box.hidden = true;
+        addBox.hidden = true;
+    });
+}
+
 /* Shows one list of an item (its genres, or its formats) as small tags with an Edit card (tick boxes). Saves to the series. */
 function tagEditor(t, field, list, noun) {
     const wrap = makeEl("div", "");
@@ -3774,11 +4068,79 @@ function tagEditor(t, field, list, noun) {
     return wrap;
 }
 
-/* The genre card and the format card of one series (My uploads and Admin) */
-function genreEditor(t) {
+/* The creator tags of one series: small tags with an Edit tags card (search box). Up to 8. */
+function creatorTagEditor(t) {
+    const wrap = makeEl("div", "");
+    const picked = new Set(t.tags || []);
+    const shown = makeEl("div", "adm-shown");
+    function showTags() {
+        shown.textContent = "";
+        if (!(t.tags || []).length) { shown.appendChild(makeEl("span", "note", "No tags yet")); }
+        (t.tags || []).forEach(function (name) { shown.appendChild(makeEl("span", "adm-tag", name)); });
+    }
+    showTags();
+    const panel = makeEl("div", "adm-gbox");
+    panel.hidden = true;
+    const chips = makeEl("div", "rep-reasons");
+    drawTagChips(chips, picked);
+    panel.appendChild(tagBox("Search tags, e.g. magic", function (name) { return picked.has(name); }, function (name) {
+        if (picked.size >= MAX_CREATOR_TAGS) { showToast("Up to " + MAX_CREATOR_TAGS + " tags."); return; }
+        picked.add(name);
+        drawTagChips(chips, picked);
+    }).el);
+    panel.appendChild(chips);
+    const bar = makeEl("div", "rv-actions");
+    bar.appendChild(smallBtn("Save tags", function () {
+        sbUser("PATCH", "titles?id=eq." + t.id, { tags: Array.from(picked) }, "return=minimal").then(function () {
+            t.tags = Array.from(picked);
+            showTags();
+            panel.hidden = true;
+            showToast("Tags saved.");
+        }).catch(function (e) { showToast(e.message); });
+    }));
+    bar.appendChild(smallBtn("Cancel", function () { panel.hidden = true; picked.clear(); (t.tags || []).forEach(function (n) { picked.add(n); }); drawTagChips(chips, picked); }));
+    panel.appendChild(bar);
+    wrap.appendChild(shown);
+    wrap.appendChild(smallBtn("Edit tags", function () { panel.hidden = !panel.hidden; }));
+    wrap.appendChild(panel);
+    return wrap;
+}
+
+/* Admin only: the tags readers voted on, with a cross that removes a tag from the series for everyone */
+function readerTagsAdmin(t) {
+    const wrap = makeEl("div", "");
+    const list = makeEl("div", "adm-shown");
+    list.hidden = true;
+    function load() {
+        list.textContent = "";
+        sbUser("GET", "tag_counts?title_id=eq." + encodeURIComponent(t.id) + "&select=tag,votes&order=votes.desc").then(function (rows) {
+            if (!rows || !rows.length) { list.appendChild(makeEl("span", "note", "No reader tags yet")); }
+            (rows || []).forEach(function (row) {
+                const chip = makeEl("button", "adm-tag", row.tag + " \u00b7 " + row.votes + " \u2715");
+                chip.type = "button";
+                chip.setAttribute("aria-label", "Remove reader tag " + row.tag);
+                chip.addEventListener("click", function () {
+                    sbUser("DELETE", "tag_votes?title_id=eq." + encodeURIComponent(t.id) + "&tag=eq." + encodeURIComponent(row.tag), null, "return=minimal").then(function () {
+                        showToast("Removed " + row.tag + ".");
+                        load();
+                    }).catch(function (e) { showToast(e.message); });
+                });
+                list.appendChild(chip);
+            });
+        }).catch(function (e) { list.appendChild(makeEl("span", "note", e.message)); });
+    }
+    wrap.appendChild(smallBtn("Reader tags", function () { list.hidden = !list.hidden; if (!list.hidden) { load(); } }));
+    wrap.appendChild(list);
+    return wrap;
+}
+
+/* The genre card, the format card and the tag card of one series (My uploads and Admin) */
+function genreEditor(t, isAdminCard) {
     const both = makeEl("div", "");
     both.appendChild(tagEditor(t, "genres", GENRE_OPTIONS, "genre"));
     both.appendChild(tagEditor(t, "formats", FORMAT_OPTIONS, "format"));
+    both.appendChild(creatorTagEditor(t));
+    if (isAdminCard) { both.appendChild(readerTagsAdmin(t)); }
     return both;
 }
 
@@ -3788,7 +4150,7 @@ function loadMyUploads() {
     const session = currentSession();
     if (!box || !isSignedIn() || !session || !session.user) { return; }
     Promise.all([
-        sbUser("GET", "titles?uploaded_by=eq." + session.user.id + "&select=id,name,status,genres,formats,approved,views,cover,chapters(id,number,title,pages,approved,publish_at)&order=added.desc"),
+        sbUser("GET", "titles?uploaded_by=eq." + session.user.id + "&select=id,name,status,genres,formats,tags,approved,views,cover,chapters(id,number,title,pages,approved,publish_at)&order=added.desc"),
         sbUser("GET", "chapter_changes?select=chapter_id,pages").catch(function () { return []; })
     ]).then(function (both) {
         const rows = both[0];
@@ -5675,7 +6037,7 @@ if (document.getElementById("admin-root")) {
             seriesPanel.textContent = "";
             reportsPanel.textContent = "";
             reviewPanel.appendChild(smallBtn("Refresh the list", function () { load(); loadUsage(); }));
-            sbUser("GET", "titles?select=id,name,approved,author,artist,license,ai,source,summary,genres,formats,cover,views,uploaded_by,added,chapters(id,number,title,pages,approved,publish_at)&order=added.desc").then(function (titles) {
+            sbUser("GET", "titles?select=id,name,approved,author,artist,license,ai,source,summary,genres,formats,tags,cover,views,uploaded_by,added,chapters(id,number,title,pages,approved,publish_at)&order=added.desc").then(function (titles) {
                 const pending = titles.filter(function (t) { return !t.approved; });
                 const approvable = pending.filter(function (t) { return t.chapters.length > 0; });
                 const chapterOnly = titles.filter(function (t) { return t.approved && t.chapters.some(function (c) { return !c.approved; }); });
@@ -5723,7 +6085,7 @@ if (document.getElementById("admin-root")) {
                     text.appendChild(makeEl("p", "note", "Uploaded by " + (t.author || "?") + " · " + t.id));
                     head.appendChild(text);
                     card.appendChild(head);
-                    card.appendChild(genreEditor(t));
+                    card.appendChild(genreEditor(t, true));
                     const delRow = makeEl("div", "adm-btns adm-series-btns");
                     addSeriesButtons(delRow, t);
                     card.appendChild(delRow);
@@ -5995,7 +6357,7 @@ if (document.getElementById("admin-root")) {
             text.appendChild(makeEl("p", "note", t.summary || ""));
             head.appendChild(text);
             card.appendChild(head);
-            if (!chaptersOnly) { card.appendChild(genreEditor(t)); }
+            if (!chaptersOnly) { card.appendChild(genreEditor(t, true)); }
             const shown = t.chapters.filter(function (c) { return chaptersOnly ? !c.approved : true; }).sort(function (a, b) { return a.number - b.number; });
             const openers = [];
             if (shown.length > 1) {

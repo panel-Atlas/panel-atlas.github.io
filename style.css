@@ -3260,3 +3260,21 @@ a.notification-item:hover{background:rgba(127,127,127,.15)}
 
 :root[data-theme] .np-card.new{border-left:4px solid #e5322d}
 .d-chips[hidden],.d-heading[hidden]{display:none}
+
+/* Tags: search box with suggestions, reader tag chips */
+.d-chips.wrap{flex-wrap:wrap;overflow-x:visible}
+.d-chips button.rtag{padding:5px 12px;font-size:14px;border:1px solid var(--line,gray);border-radius:999px;background:none;color:inherit;cursor:pointer;font-family:inherit}
+.d-chips button.rtag.mine{border-width:2px;font-weight:700}
+.rtag-add{margin:8px 0 14px}
+.rtag-add .note{margin:6px 0}
+.tag-box{position:relative;margin:6px 0}
+.tag-input{width:100%;box-sizing:border-box}
+.tag-suggest{display:flex;flex-direction:column;border:1px solid rgba(128,128,128,.55);border-radius:12px;margin-top:4px;overflow:hidden;background:var(--field,Canvas)}
+.tag-suggest[hidden]{display:none}
+.tag-suggest .note{padding:8px 12px;margin:0}
+.tag-opt{text-align:left;padding:10px 12px;font-size:15px;font-family:inherit;color:inherit;background:none;border:0;border-bottom:1px solid rgba(128,128,128,.25);cursor:pointer}
+.tag-opt:last-child{border-bottom:0}
+.tag-opt:hover,.tag-opt:focus{background:rgba(128,128,128,.18)}
+.rep-reason.tag-not{border-style:dashed;text-decoration:line-through}
+.tag-source{margin:8px 0}
+button.adm-tag{background:none;color:inherit;cursor:pointer;font-family:inherit}
