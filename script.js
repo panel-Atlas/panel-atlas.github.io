@@ -1804,11 +1804,12 @@ function loadNotices() {
 }
 
 /* News posted by the site owner (changelogs, giveaways, announcements): anyone can see them, no login needed */
-function loadNews() {
+/* minGap is how many milliseconds must have passed since the last check (default 2 minutes; 0 checks right now) */
+function loadNews(minGap) {
     try {
         if (!window.SUPABASE || !window.sbGet) { return; }
         const last = Number(localStorage.getItem("mp_news_time") || 0);
-        if (Date.now() - last < 120000) { return; }
+        if (Date.now() - last < (typeof minGap === "number" ? minGap : 120000)) { return; }
         window.sbGet("news?select=id,category,title,created_at&order=created_at.desc&limit=30").then(function (rows) {
             localStorage.setItem("mp_news_time", String(Date.now()));
             if (!Array.isArray(rows)) { return; }
@@ -1923,7 +1924,12 @@ if (notificationButton) {
 
     makePopup(notificationButton, notificationPopup);
     /* Opening the bell counts as looking at them */
-    notificationButton.addEventListener("click", function () { fillNotes(); setTimeout(markNotificationsSeen, 0); });
+    notificationButton.addEventListener("click", function () {
+        fillNotes();
+        setTimeout(markNotificationsSeen, 0);
+        /* Check for deleted or new news now, not only every 2 minutes; the list redraws when it changes */
+        loadNews(15000);
+    });
 }
 
 function getProfile() {
@@ -6318,6 +6324,10 @@ if (document.getElementById("admin-root")) {
                             sbUser("DELETE", "news?id=eq." + r.id, null, "return=representation").then(function (deleted) {
                                 if (!deleted || !deleted.length) { throw new Error("nothing was deleted"); }
                                 showToast("News deleted.");
+                                /* Take it out of this browser's notifications right away, so the counts are right */
+                                saveData("mp_notifications", getNotifications().filter(function (item) { return item.id !== "news" + r.id; }));
+                                document.dispatchEvent(new Event("notices-updated"));
+                                loadNews(0);
                                 drawNews();
                             }).catch(function (e) { showToast("Could not delete: " + e.message); });
                         }));
