@@ -1830,7 +1830,6 @@ let searchPushed = false;
 function closeSearch() {
     if (!searchOverlay || searchOverlay.hidden) { return; }
     searchOverlay.hidden = true;
-    document.body.classList.remove("search-open");
     if (searchPushed) {
         searchPushed = false;
         try { window.history.back(); } catch (error) { /* ignore */ }
@@ -1840,7 +1839,6 @@ window.addEventListener("popstate", function () {
     if (searchOverlay && !searchOverlay.hidden) {
         searchPushed = false;
         searchOverlay.hidden = true;
-        document.body.classList.remove("search-open");
     }
 });
 
@@ -1848,9 +1846,9 @@ function openSearch() {
     if (!searchOverlay) { searchOverlay = buildSearchOverlay(); }
     if (!searchOverlay.hidden) { return; }
     searchOverlay.hidden = false;
-    document.body.classList.add("search-open");
     /* The phone's Back button closes the search page, not the whole site */
     try { window.history.pushState({ mpSearch: 1 }, ""); searchPushed = true; } catch (error) { searchPushed = false; }
+    searchOverlay.sizePanel();
     searchOverlay.querySelector(".so-input").focus();
 }
 
@@ -1876,25 +1874,39 @@ function buildSearchOverlay() {
     bar.appendChild(back);
     bar.appendChild(input);
     box.appendChild(bar);
-    const hint = makeEl("p", "so-hint", "Type a name. Or add tags: dragon tag: magic+, romance+, war-   (+ include, - leave out)");
+    /* Only the bar shows until you type, so the page you are on stays visible. Results drop down under it. */
+    const panel = makeEl("div", "so-panel");
+    panel.hidden = true;
+    const hint = makeEl("p", "so-hint", "Tip: add tags like  dragon tag: magic+, war-   (+ include, - leave out)");
     const sugg = makeEl("div", "so-sugg");
     const count = makeEl("p", "so-count", "");
     const results = makeEl("div", "so-results");
     const more = makeEl("a", "so-more", "Open in filters \u2192");
     more.href = "filter.html";
-    box.appendChild(hint);
-    box.appendChild(sugg);
-    box.appendChild(count);
-    box.appendChild(results);
-    box.appendChild(more);
+    panel.appendChild(sugg);
+    panel.appendChild(count);
+    panel.appendChild(results);
+    panel.appendChild(hint);
+    panel.appendChild(more);
+    box.appendChild(panel);
     document.body.appendChild(box);
+    /* keep the results above the phone keyboard */
+    function sizePanel() {
+        const viewport = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+        panel.style.maxHeight = Math.max(160, viewport - bar.offsetHeight - 8) + "px";
+    }
+    box.sizePanel = sizePanel;
+    if (window.visualViewport) { window.visualViewport.addEventListener("resize", sizePanel); }
 
     function draw() {
         const raw = input.value;
         const parsed = parseSearchQuery(raw);
-        const asking = raw.trim().length > 0;
-        hint.hidden = asking;
+        /* results show from 3 letters on */
+        const asking = raw.trim().length >= 3;
+        panel.hidden = !asking;
+        hint.hidden = !asking || /(^|\s)tags?\s*:/i.test(raw);
         more.hidden = !asking;
+        sizePanel();
         more.href = "filter.html?q=" + encodeURIComponent(raw.trim());
 
         /* suggestions for the word being typed: tags, genres and formats */
@@ -1947,7 +1959,6 @@ function buildSearchOverlay() {
             const text = makeEl("div", "so-text");
             text.appendChild(makeEl("b", "", item.name));
             text.appendChild(makeEl("small", "", [item.type, item.status, item.chapters.length + (item.chapters.length === 1 ? " chapter" : " chapters")].join(" \u00B7 ")));
-            if ((item.genres || []).length) { text.appendChild(makeEl("small", "", item.genres.slice(0, 4).join(", "))); }
             row.appendChild(text);
             results.appendChild(row);
         });
