@@ -3305,3 +3305,4 @@ button.adm-tag{background:none;color:inherit;cursor:pointer;font-family:inherit}
 .so-text small{font-size:13px;opacity:.75}
 .so-more{display:block;margin:16px 14px 0;font-size:15px;color:inherit}
 .so-more[hidden]{display:none}
+.adm-donut{max-width:150px;display:block;margin:0 auto}

@@ -6304,6 +6304,66 @@ if (document.getElementById("admin-root")) {
             });
             return svg;
         }
+        /* A line chart (optionally filled) for trends over time. Dots show each day. */
+        function lineChart(labels, series, fill) {
+            const W = 320, H = 170, left = 30, bottom = 22, top = 8, right = 8;
+            const max = Math.max(1, Math.max.apply(null, series.map(function (s) { return Math.max.apply(null, s.values.concat([0])); })));
+            const NS = "http://www.w3.org/2000/svg";
+            const svg = document.createElementNS(NS, "svg");
+            svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+            svg.setAttribute("class", "adm-chart");
+            function add(tag, attrs, text) {
+                const el = document.createElementNS(NS, tag);
+                Object.keys(attrs).forEach(function (k) { el.setAttribute(k, attrs[k]); });
+                if (text !== undefined) { el.textContent = text; }
+                svg.appendChild(el);
+                return el;
+            }
+            const plotH = H - bottom - top, plotW = W - left - right;
+            [0, 0.5, 1].forEach(function (f) {
+                const y = top + plotH * (1 - f);
+                add("line", { x1: left, x2: W - right, y1: y, y2: y, stroke: "currentColor", "stroke-opacity": "0.2" });
+                add("text", { x: left - 4, y: y + 3, "text-anchor": "end", "font-size": "9", fill: "currentColor" }, String(Math.round(max * f)));
+            });
+            const step = labels.length > 1 ? plotW / (labels.length - 1) : 0;
+            function px(i) { return left + step * i; }
+            function py(v) { return top + plotH * (1 - v / max); }
+            labels.forEach(function (label, i) {
+                if (labels.length <= 8 || i % 2 === 0) { add("text", { x: px(i), y: H - 6, "text-anchor": "middle", "font-size": "8.5", fill: "currentColor" }, label.slice(5)); }
+            });
+            series.forEach(function (s) {
+                const pts = labels.map(function (_, i) { return px(i) + "," + py(s.values[i] || 0); });
+                if (fill) { add("polygon", { points: left + "," + (top + plotH) + " " + pts.join(" ") + " " + px(labels.length - 1) + "," + (top + plotH), fill: s.color, "fill-opacity": "0.2" }); }
+                add("polyline", { points: pts.join(" "), fill: "none", stroke: s.color, "stroke-width": "2", "stroke-linejoin": "round", "stroke-linecap": "round" });
+                labels.forEach(function (_, i) { add("circle", { cx: px(i), cy: py(s.values[i] || 0), r: "2.5", fill: s.color }); });
+            });
+            return svg;
+        }
+        /* A donut for a share of a whole, with the total in the middle. */
+        function donutChart(parts) {
+            const total = parts.reduce(function (n, p) { return n + p.value; }, 0);
+            const NS = "http://www.w3.org/2000/svg";
+            const svg = document.createElementNS(NS, "svg");
+            svg.setAttribute("viewBox", "0 0 120 120");
+            svg.setAttribute("class", "adm-chart adm-donut");
+            const R = 44, C = 2 * Math.PI * R;
+            function add(tag, attrs, text) {
+                const el = document.createElementNS(NS, tag);
+                Object.keys(attrs).forEach(function (k) { el.setAttribute(k, attrs[k]); });
+                if (text !== undefined) { el.textContent = text; }
+                svg.appendChild(el);
+            }
+            add("circle", { cx: 60, cy: 60, r: R, fill: "none", stroke: "currentColor", "stroke-opacity": "0.15", "stroke-width": 16 });
+            let offset = 0;
+            parts.forEach(function (p) {
+                if (!total || !p.value) { return; }
+                const len = C * p.value / total;
+                add("circle", { cx: 60, cy: 60, r: R, fill: "none", stroke: p.color, "stroke-width": 16, "stroke-dasharray": len + " " + (C - len), "stroke-dashoffset": -offset, transform: "rotate(-90 60 60)" });
+                offset += len;
+            });
+            add("text", { x: 60, y: 66, "text-anchor": "middle", "font-size": "18", "font-weight": "700", fill: "currentColor" }, String(total));
+            return svg;
+        }
         function barList(items) {
             const box = makeEl("div", "adm-bars");
             const max = Math.max(1, Math.max.apply(null, items.map(function (i) { return i.views; })));
@@ -6410,7 +6470,7 @@ if (document.getElementById("admin-root")) {
                         box.appendChild(table(["No login", "Logged in", "Total"], triRows(x.visit_days, "o", "i", sumRows(x.visit_days, "o"), sumRows(x.visit_days, "i"))));
                         box.appendChild(makeEl("p", "note", "A device is counted once per day. If someone visits logged out and then logs in the same day, they move to the Logged in column."));
                         const series = [{ name: "No login", color: "#64748b", values: perDay(x.visit_days, "o", fortnight) }, { name: "Logged in", color: "#22c55e", values: perDay(x.visit_days, "i", fortnight) }];
-                        withGraph(box, function (g) { g.appendChild(makeEl("p", "note", "Visitors per day, last 14 days")); g.appendChild(columnChart(fortnight, series)); g.appendChild(legend(series)); });
+                        withGraph(box, function (g) { g.appendChild(makeEl("p", "note", "Visitors per day, last 14 days")); g.appendChild(lineChart(fortnight, series, false)); g.appendChild(legend(series)); });
                     }],
                     ["Views", function (box) {
                         if (!x) { box.appendChild(makeEl("p", "note", "Run stats2.sql in Supabase to split views by login.")); return; }
@@ -6426,12 +6486,12 @@ if (document.getElementById("admin-root")) {
                         box.appendChild(tiles([["Accounts", d.accounts], ["New today", x ? sumRows(rows, "n", [today]) : "-"], ["New (7 days)", d.new_accounts_7], ["Creators", d.creators]]));
                         if (!x) { box.appendChild(makeEl("p", "note", "Run stats2.sql in Supabase for the account graph.")); return; }
                         const series = [{ name: "New accounts", color: "#3b82f6", values: perDay(rows, "n", fortnight) }];
-                        withGraph(box, function (g) { g.appendChild(makeEl("p", "note", "New accounts per day, last 14 days")); g.appendChild(columnChart(fortnight, series)); });
+                        withGraph(box, function (g) { g.appendChild(makeEl("p", "note", "New accounts per day, last 14 days")); g.appendChild(lineChart(fortnight, series, true)); });
                     }],
                     ["Content", function (box) {
                         box.appendChild(tiles([["Series live", d.series], ["Series waiting", d.waiting_series], ["Chapters live", d.chapters], ["Chapters waiting", d.waiting_chapters]]));
                         if (!x) { box.appendChild(makeEl("p", "note", "Run stats2.sql in Supabase for the series graph.")); return; }
-                        withGraph(box, function (g) { g.appendChild(makeEl("p", "note", "Most viewed series")); g.appendChild(barList(x.top_series)); });
+                        withGraph(box, function (g) { g.appendChild(makeEl("p", "note", "Chapters: live and waiting")); const ch = [{ name: "Live", color: "#22c55e", value: Number(d.chapters) || 0 }, { name: "Waiting", color: "#f59e0b", value: Number(d.waiting_chapters) || 0 }]; g.appendChild(donutChart(ch)); g.appendChild(legend(ch)); g.appendChild(makeEl("p", "note", "Most viewed series")); g.appendChild(barList(x.top_series)); });
                     }],
                     ["Activity", function (box) {
                         if (!x) { box.appendChild(tiles([["Reviews", d.reviews], ["Reports", d.reports], ["Messages", d.messages]])); box.appendChild(makeEl("p", "note", "Run stats2.sql in Supabase for the activity graph.")); return; }
@@ -6440,7 +6500,7 @@ if (document.getElementById("admin-root")) {
                         });
                         box.appendChild(table(["Reviews", "Reports", "Messages"], rows));
                         const series = [{ name: "Reviews", color: "#3b82f6", values: perDay(x.review_days, "n", fortnight) }, { name: "Reports", color: "#ef4444", values: perDay(x.report_days, "n", fortnight) }, { name: "Messages", color: "#f59e0b", values: perDay(x.message_days, "n", fortnight) }];
-                        withGraph(box, function (g) { g.appendChild(makeEl("p", "note", "Reviews, reports and messages per day, last 14 days")); g.appendChild(columnChart(fortnight, series)); g.appendChild(legend(series)); });
+                        withGraph(box, function (g) { g.appendChild(makeEl("p", "note", "Reviews, reports and messages per day, last 14 days")); g.appendChild(lineChart(fortnight, series, false)); g.appendChild(legend(series)); });
                     }]
                 ];
                 const subButtons = [];
