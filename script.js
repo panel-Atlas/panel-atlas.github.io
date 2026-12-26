@@ -989,7 +989,8 @@ if (novelList) {
         searchTagBox.textContent = "";
         /* tags, genres and formats that match what is typed (best matches first, a few of each) */
         const found = [];
-        if (word.length >= 2) {
+        /* only after "tag:" is typed */
+        if (inList && word.length >= 2) {
             tagMatches(word, function (name) { return !!tagPick[formatSlug(name)]; }).slice(0, 3).forEach(function (name) { found.push({ kind: "tag", name: name }); });
             listMatches(word, GENRE_OPTIONS, function (name) { const b = genreButton(formatSlug(name)); return !b || b.dataset.state !== "off"; }, 2).forEach(function (name) { found.push({ kind: "genre", name: name }); });
             listMatches(word, FORMAT_OPTIONS, function (name) { const b = formatButton(formatSlug(name)); return !b || b.dataset.state !== "off"; }, 2).forEach(function (name) { found.push({ kind: "format", name: name }); });
@@ -1916,10 +1917,13 @@ function buildSearchOverlay() {
         const listStart = listAt ? Math.max(afterColon, raw.lastIndexOf(",") + 1) : 0;
         const word = (listAt ? raw.slice(listStart).replace(/[+-]\s*$/, "") : raw).trim();
         const used = {};
-        parsed.tags.concat(parsed.genres, parsed.formats).forEach(function (x) { used[x.slug] = true; });
+        /* words already finished before the one being typed */
+        const done = parseSearchQuery(listAt ? raw.slice(0, listStart) : "");
+        done.tags.concat(done.genres, done.formats).forEach(function (x) { used[x.slug] = true; });
         const free = function (name) { return !!used[formatSlug(name)]; };
         const found = [];
-        if (word.length >= 2) {
+        /* tag, genre and format suggestions show only after you type "tag:" */
+        if (listAt && word.length >= 2) {
             tagMatches(word, free).slice(0, 3).forEach(function (n) { found.push(["Tag: ", n]); });
             listMatches(word, GENRE_OPTIONS, free, 2).forEach(function (n) { found.push(["Genre: ", n]); });
             listMatches(word, FORMAT_OPTIONS, free, 2).forEach(function (n) { found.push(["Format: ", n]); });
