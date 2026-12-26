@@ -329,10 +329,18 @@ function drawTagChips(box, set, onChange) {
         box.appendChild(chip);
     });
 }
+/* Looks up a typed word by its slug: is it a tag, a genre or a format? */
+const SEARCH_SLUGS = { tag: {}, genre: {}, format: {} };
+function buildSearchSlugs() {
+    TAG_OPTIONS.forEach(function (name) { SEARCH_SLUGS.tag[formatSlug(name)] = name; });
+    GENRE_OPTIONS.forEach(function (name) { SEARCH_SLUGS.genre[formatSlug(name)] = name; });
+    FORMAT_OPTIONS.forEach(function (name) { SEARCH_SLUGS.format[formatSlug(name)] = name; });
+}
 /* Same idea for formats, which can hold a "&" (Black & White) */
 function formatSlug(name) {
     return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 }
+buildSearchSlugs();
 function lastChapter(item) {
     return item.chapters[item.chapters.length - 1];
 }
@@ -1016,7 +1024,7 @@ if (novelList) {
     });
 
     /* Come back with the filters you had, unless a link brought its own (genre, format, tag, type, status, length, ai, sort) */
-    const hasLinkFilter = ["genre", "format", "tag", "type", "status", "length", "ai", "sort"].some(function (key) {
+    const hasLinkFilter = ["genre", "format", "tag", "type", "status", "length", "ai", "sort", "q"].some(function (key) {
         return !!new URLSearchParams(window.location.search).get(key);
     });
     if (!hasLinkFilter) {
@@ -1067,6 +1075,23 @@ if (novelList) {
     if (Object.keys(fromHome).length) {
         writeState(Object.assign({}, readState(), fromHome));
     }
+
+    /* Or with the words from the search page, e.g. filter.html?q=dragon tag: magic+ ("Open in filters") */
+    const wantedQuery = (query.get("q") || "").trim();
+    if (wantedQuery) {
+        writeState(EMPTY_STATE);
+        searchInput.value = wantedQuery;
+        absorbTagQuery();
+    }
+
+    /* The phone keyboard's Enter key searches, instead of jumping to the next box */
+    searchInput.setAttribute("enterkeyhint", "search");
+    searchInput.addEventListener("keydown", function (event) {
+        if (event.key !== "Enter") { return; }
+        event.preventDefault();
+        if (panel.requestSubmit) { panel.requestSubmit(); } else { panel.dispatchEvent(new Event("submit", { cancelable: true })); }
+        searchInput.blur();
+    });
 
     commit();
 
@@ -1740,14 +1765,203 @@ function focusSearchBox() {
     pageSearchBox.focus();
 }
 
-if (headerSearchButton) {
-    headerSearchButton.addEventListener("click", function () {
-        if (pageSearchBox) {
-            focusSearchBox();
-        } else {
-            window.location.href = "filter.html?focus=search";
-        }
+/* ---------- The search page: opens from the header search button on every page ---------- */
+/* Reads "dragon tag: magic+, romance+, war-": the name part, and a list of tags, genres and formats to include (+) or leave out (-) */
+function parseSearchQuery(text) {
+    const out = { name: String(text || "").trim(), tags: [], genres: [], formats: [], unknown: [] };
+    const match = /(^|\s)tags?\s*:\s*([\s\S]*)$/i.exec(out.name);
+    if (!match) { return out; }
+    out.name = out.name.slice(0, match.index).trim();
+    match[2].split(",").forEach(function (piece) {
+        let word = piece.trim();
+        if (!word) { return; }
+        let exclude = false;
+        if (/\+$/.test(word)) { word = word.slice(0, -1).trim(); }
+        else if (/-$/.test(word)) { exclude = true; word = word.slice(0, -1).trim(); }
+        if (!word) { return; }
+        const slug = formatSlug(word);
+        if (SEARCH_SLUGS.tag[slug]) { out.tags.push({ slug: slug, exclude: exclude }); return; }
+        if (SEARCH_SLUGS.genre[slug]) { out.genres.push({ slug: slug, exclude: exclude }); return; }
+        if (SEARCH_SLUGS.format[slug]) { out.formats.push({ slug: slug, exclude: exclude }); return; }
+        const near = tagMatches(word);
+        if (near.length === 1) { out.tags.push({ slug: formatSlug(near[0]), exclude: exclude }); } else { out.unknown.push(piece.trim()); }
     });
+    return out;
+}
+
+let READER_TAGS = null;
+function ensureReaderTags() {
+    if (READER_TAGS) { return Promise.resolve(READER_TAGS); }
+    if (!window.sbGet) { READER_TAGS = {}; return Promise.resolve(READER_TAGS); }
+    return window.sbGet("tag_counts?select=title_id,tag&limit=5000").then(function (rows) {
+        const byTitle = {};
+        (rows || []).forEach(function (row) { (byTitle[row.title_id] = byTitle[row.title_id] || []).push(formatSlug(row.tag)); });
+        READER_TAGS = byTitle;
+        return READER_TAGS;
+    }).catch(function () { READER_TAGS = {}; return READER_TAGS; });
+}
+
+function searchTitles(parsed) {
+    const needle = parsed.name.toLowerCase();
+    const readerTags = READER_TAGS || {};
+    const hits = [];
+    (window.TITLES || []).forEach(function (item) {
+        if (needle && item.name.toLowerCase().indexOf(needle) === -1) { return; }
+        const have = {};
+        (item.tags || []).concat(readerTags[item.id] || []).forEach(function (t) { have[formatSlug(t)] = true; });
+        (item.genres || []).forEach(function (g) { have["g:" + formatSlug(g)] = true; });
+        (item.formats || []).forEach(function (f) { have["f:" + formatSlug(f)] = true; });
+        const ok = parsed.tags.every(function (t) { return !!have[t.slug] !== t.exclude; })
+            && parsed.genres.every(function (g) { return !!have["g:" + g.slug] !== g.exclude; })
+            && parsed.formats.every(function (f) { return !!have["f:" + f.slug] !== f.exclude; });
+        if (ok) { hits.push(item); }
+    });
+    hits.sort(function (a, b) {
+        const aStart = needle && a.name.toLowerCase().indexOf(needle) === 0 ? 0 : 1;
+        const bStart = needle && b.name.toLowerCase().indexOf(needle) === 0 ? 0 : 1;
+        return aStart - bStart || a.name.localeCompare(b.name);
+    });
+    return hits;
+}
+
+let searchOverlay = null;
+let searchPushed = false;
+
+function closeSearch() {
+    if (!searchOverlay || searchOverlay.hidden) { return; }
+    searchOverlay.hidden = true;
+    document.body.classList.remove("search-open");
+    if (searchPushed) {
+        searchPushed = false;
+        try { window.history.back(); } catch (error) { /* ignore */ }
+    }
+}
+window.addEventListener("popstate", function () {
+    if (searchOverlay && !searchOverlay.hidden) {
+        searchPushed = false;
+        searchOverlay.hidden = true;
+        document.body.classList.remove("search-open");
+    }
+});
+
+function openSearch() {
+    if (!searchOverlay) { searchOverlay = buildSearchOverlay(); }
+    if (!searchOverlay.hidden) { return; }
+    searchOverlay.hidden = false;
+    document.body.classList.add("search-open");
+    /* The phone's Back button closes the search page, not the whole site */
+    try { window.history.pushState({ mpSearch: 1 }, ""); searchPushed = true; } catch (error) { searchPushed = false; }
+    searchOverlay.querySelector(".so-input").focus();
+}
+
+function buildSearchOverlay() {
+    const box = makeEl("div", "search-overlay");
+    box.setAttribute("role", "dialog");
+    box.setAttribute("aria-label", "Search");
+    box.hidden = true;
+    const bar = makeEl("div", "so-bar");
+    const back = makeEl("button", "so-back", "");
+    back.type = "button";
+    back.setAttribute("aria-label", "Back");
+    back.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>';
+    back.addEventListener("click", closeSearch);
+    const input = document.createElement("input");
+    input.type = "search";
+    input.className = "so-input";
+    input.placeholder = "Search...";
+    input.setAttribute("enterkeyhint", "search");
+    input.setAttribute("autocomplete", "off");
+    input.setAttribute("autocapitalize", "off");
+    input.setAttribute("aria-label", "Search by name, or tag: magic+, war-");
+    bar.appendChild(back);
+    bar.appendChild(input);
+    box.appendChild(bar);
+    const hint = makeEl("p", "so-hint", "Type a name. Or add tags: dragon tag: magic+, romance+, war-   (+ include, - leave out)");
+    const sugg = makeEl("div", "so-sugg");
+    const count = makeEl("p", "so-count", "");
+    const results = makeEl("div", "so-results");
+    const more = makeEl("a", "so-more", "Open in filters \u2192");
+    more.href = "filter.html";
+    box.appendChild(hint);
+    box.appendChild(sugg);
+    box.appendChild(count);
+    box.appendChild(results);
+    box.appendChild(more);
+    document.body.appendChild(box);
+
+    function draw() {
+        const raw = input.value;
+        const parsed = parseSearchQuery(raw);
+        const asking = raw.trim().length > 0;
+        hint.hidden = asking;
+        more.hidden = !asking;
+        more.href = "filter.html?q=" + encodeURIComponent(raw.trim());
+
+        /* suggestions for the word being typed: tags, genres and formats */
+        sugg.textContent = "";
+        const listAt = /(^|\s)tags?\s*:/i.exec(raw);
+        const afterColon = listAt ? raw.indexOf(":", listAt.index) + 1 : 0;
+        const listStart = listAt ? Math.max(afterColon, raw.lastIndexOf(",") + 1) : 0;
+        const word = (listAt ? raw.slice(listStart).replace(/[+-]\s*$/, "") : raw).trim();
+        const used = {};
+        parsed.tags.concat(parsed.genres, parsed.formats).forEach(function (x) { used[x.slug] = true; });
+        const free = function (name) { return !!used[formatSlug(name)]; };
+        const found = [];
+        if (word.length >= 2) {
+            tagMatches(word, free).slice(0, 3).forEach(function (n) { found.push(["Tag: ", n]); });
+            listMatches(word, GENRE_OPTIONS, free, 2).forEach(function (n) { found.push(["Genre: ", n]); });
+            listMatches(word, FORMAT_OPTIONS, free, 2).forEach(function (n) { found.push(["Format: ", n]); });
+        }
+        found.slice(0, 6).forEach(function (hit) {
+            const chip = makeEl("button", "so-chip", hit[0] + hit[1]);
+            chip.type = "button";
+            chip.addEventListener("mousedown", function (event) { event.preventDefault(); });
+            chip.addEventListener("click", function () {
+                input.value = listAt ? raw.slice(0, listStart) + " " + hit[1] + "+" : "tag: " + hit[1] + "+";
+                draw();
+                input.focus();
+            });
+            sugg.appendChild(chip);
+        });
+
+        results.textContent = "";
+        count.textContent = "";
+        if (!asking) { return; }
+        if (parsed.unknown.length) { count.textContent = "Not a tag: " + parsed.unknown.join(", ") + ". "; }
+        /* Reader tags are fetched once; draw again when they arrive */
+        if (parsed.tags.length && !READER_TAGS) { ensureReaderTags().then(function () { if (input.value === raw) { draw(); } }); }
+        const hits = searchTitles(parsed);
+        count.textContent += hits.length ? hits.length + (hits.length === 1 ? " result" : " results") : "Nothing found.";
+        hits.slice(0, 40).forEach(function (item) {
+            const row = makeEl(item.chapters.length ? "a" : "div", "so-row");
+            if (item.chapters.length) { row.href = detailsHref(item); }
+            if (item.cover) {
+                const image = document.createElement("img");
+                image.src = item.cover;
+                image.alt = "";
+                image.loading = "lazy";
+                row.appendChild(image);
+            } else {
+                row.appendChild(makeEl("span", "so-nocover", "No Cover"));
+            }
+            const text = makeEl("div", "so-text");
+            text.appendChild(makeEl("b", "", item.name));
+            text.appendChild(makeEl("small", "", [item.type, item.status, item.chapters.length + (item.chapters.length === 1 ? " chapter" : " chapters")].join(" \u00B7 ")));
+            if ((item.genres || []).length) { text.appendChild(makeEl("small", "", item.genres.slice(0, 4).join(", "))); }
+            row.appendChild(text);
+            results.appendChild(row);
+        });
+    }
+    input.addEventListener("input", draw);
+    input.addEventListener("keydown", function (event) {
+        if (event.key === "Enter") { event.preventDefault(); input.blur(); }
+        else if (event.key === "Escape") { closeSearch(); }
+    });
+    return box;
+}
+
+if (headerSearchButton) {
+    headerSearchButton.addEventListener("click", openSearch);
 }
 
 if (pageSearchBox && new URLSearchParams(window.location.search).get("focus") === "search") {
